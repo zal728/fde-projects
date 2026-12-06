@@ -1,0 +1,18 @@
+import Link from "next/link";
+
+export function SiteHeader() {
+  return (
+    <header className="border-b">
+      <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-6">
+        <Link href="/" className="text-sm font-semibold tracking-tight">
+          WorkBot
+        </Link>
+        <nav className="flex items-center gap-6 text-sm text-muted-foreground">
+          <Link href="/settings" className="hover:text-foreground">
+            Settings
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
