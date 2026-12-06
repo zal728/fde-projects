@@ -28,3 +28,25 @@ Every verified day appears on your public profile at
 `joinplank.com/fde/<your-github-login>`, with what you shipped and the skills
 it added. The repository description links to it; add the same link as the
 repository's website so it shows under the name.
+
+## Day log
+
+### Day 1 — dev environment and the PR loop
+
+- **What it added:** a Next.js 16 + TypeScript + Tailwind skeleton with shadcn
+  UI (Button, Card, Badge), one `pnpm check` command (ESLint with zero
+  warnings, Prettier, typecheck, production build) that GitHub Actions runs
+  on every push and pull request, `AGENTS.md`, and the first three pages: the
+  landing page, `/settings` and `/api/health`, plus a 404 page, robots,
+  an icon, page metadata and a footer.
+- **Where data goes in and out:** `src/lib/config.ts` is the only module that
+  reads `process.env`. It reads `VERCEL_ENV` and the first 7 characters of
+  `VERCEL_GIT_COMMIT_SHA`; `/api/health` returns them as JSON and `/settings`
+  shows them in a Card with a Badge. Locally both fall back to `local`.
+- **Where it stuck and how it was fixed:** `pnpm check` failed with
+  `prettier: command not found` (the scaffold does not install Prettier, but
+  the check script uses it) and then with formatting errors on the lockfiles.
+  Fixed by `pnpm add -D prettier`, adding `.prettierignore` for
+  `pnpm-lock.yaml`, `pnpm-workspace.yaml` and markdown, then one
+  `prettier --write .` pass.
+
