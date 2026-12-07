@@ -1,27 +1,68 @@
 # AGENTS.md
 
-## What this is
+本文件写给在本仓库工作的编码智能体，每次新会话自动加载。请把它当作硬性约定，而不是建议。
 
-WorkBot — an AI assistant for the operations, finance and support teams that keep a company running. One repository for the whole Plank AI FDE Course: it grows one layer per day, and there are no per-day folders. The project is the deliverable.
+## 项目是什么
 
-## Commands
+WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回答问题、受理请求、执行工作流。
 
-- `pnpm dev` — local dev server on http://localhost:3000
-- `pnpm check` — lint, format check, typecheck and production build. Run it before every commit; CI runs the same command on every push and pull request.
+本仓库同时是 Plank AI FDE 课程（40 天）的唯一工程：每天在同一个项目上叠加一层能力，不设按天拆分的目录。项目本身就是交付物。
 
-## Where things go
+当前进度：Day 1 完成——开发环境、质量门禁与首批页面。
 
-- Pages: `src/app/<route>/page.tsx`
-- API routes: `src/app/api/<name>/route.ts`, exporting one function per HTTP method (`GET`, `POST`, ...)
-- Shared UI: `src/components/ui/` — shadcn components are generated here and become our own code
-- Logic and data access: `src/lib/`
+## 常用命令
 
-## Conventions
+| 命令 | 作用 |
+| --- | --- |
+| `pnpm dev` | 启动开发服务器（http://localhost:3000），热更新 |
+| `pnpm build` | 生产构建 |
+| `pnpm start` | 以生产模式运行已构建的产物 |
+| `pnpm lint` | ESLint（警告数必须为 0）+ Prettier 格式检查 |
+| `pnpm typecheck` | 生成路由类型后执行 TypeScript 类型检查 |
+| `pnpm check` | 依次执行 lint → typecheck → build，与 CI 完全一致 |
 
-- Server Components by default. A Server Component renders on the server and sends no JavaScript to the browser. Add `"use client"` only when the component needs state, effects or browser APIs.
-- Exactly one module reads `process.env`: `src/lib/config.ts`. Everything else imports from it, so configuration has a single entry point.
-- Every change must pass `pnpm check` before it is committed.
-- Keep changes small: one feature per branch, one commit, one pull request.
+**提交前必须在本地跑通 `pnpm check`。** CI 在每次 push 和每个 PR 上执行同一条命令，任何警告都会让流水线变红。
+
+## 目录约定
+
+| 路径 | 放什么 |
+| --- | --- |
+| `src/app/<route>/page.tsx` | 页面。一个目录即一个路由 |
+| `src/app/api/<name>/route.ts` | 接口。每个 HTTP 方法导出一个同名函数（`GET`、`POST`…） |
+| `src/app/layout.tsx` | 全局布局，挂载页头、页脚与站点元数据 |
+| `src/components/ui/` | shadcn 组件。它们由 CLI 生成后即属于本仓库代码，可直接修改 |
+| `src/components/` | 业务组件（页头、页脚等） |
+| `src/lib/` | 可复用逻辑与数据访问 |
+| `src/lib/config.ts` | **唯一**读取 `process.env` 的模块 |
+
+## 编码约定
+
+1. **默认使用 Server Component。** 它在服务端渲染完成后再返回，本身不向浏览器发送 JavaScript。只有需要状态、副作用或浏览器 API 时才在文件顶部加 `"use client"`。
+2. **环境变量只从 `src/lib/config.ts` 读。** 任何其他文件都不得直接访问 `process.env`，保证配置只有一个入口。
+3. **样式只用 Tailwind 与既有组件。** 不新增独立样式文件，不引入第二套组件库。
+4. **接口必须可验证。** 新增路由要能被一条命令或一个 URL 直接确认行为，不写只能靠肉眼判断的实现。
+5. **改动必须通过 `pnpm check`** 才能提交。
+6. **一个功能一个分支、一个提交、一个 PR。** 提交信息用 Conventional Commits：`feat:`、`fix:`、`chore:`、`docs:`、`ci:`。提交信息是课程验收读取的依据，务必如实描述改了什么。
+
+## 环境变量
+
+`src/lib/config.ts` 读取两个变量：
+
+- `VERCEL_ENV`：运行环境（`production` / `preview` / `development`）
+- `VERCEL_GIT_COMMIT_SHA`：取前 7 位作为对外展示的 commit 标识
+
+两者在 Vercel 上由平台在构建时和运行时注入；本地不存在时统一回落为 `local`，页面不得因为缺少变量而报错。
+
+## 运行环境
+
+- Node.js ≥ 24.9（本机 24.14）
+- pnpm 10.5.2，版本由 `package.json` 的 `packageManager` 字段锁定，CI 也读它
+- Next.js 16.5（App Router + Turbopack），已启用 Cache Components
+
+## 已知约束
+
+- Next.js 16 相对主流认知有破坏性变更，写新代码前先查本地文档，不要凭记忆套用旧写法。
+- `next dev` 会自动维护本文件末尾的两个区块，不要删除，也不要手动改写。
 
 <!-- BEGIN:nextjs-agent-rules -->
 
