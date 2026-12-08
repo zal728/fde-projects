@@ -1,0 +1,7 @@
+#!/bin/sh
+# 提交前把暂存区里的文件统一格式化，再把格式化后的结果放回暂存区
+git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  pnpm exec prettier --write --ignore-unknown --log-level warn -- "$file"
+  git add -- "$file"
+done
