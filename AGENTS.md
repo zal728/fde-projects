@@ -8,7 +8,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 
 本仓库同时是 Plank AI FDE 课程（40 天）的唯一工程：每天在同一个项目上叠加一层能力，不设按天拆分的目录。项目本身就是交付物。
 
-当前进度：Day 1 完成——开发环境、质量门禁与首批页面。
+当前进度：Day 2 完成——测试跑道、四个技能、三角度审查、提交前格式门禁。
 
 ## 常用命令
 
@@ -19,7 +19,8 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `pnpm start` | 以生产模式运行已构建的产物 |
 | `pnpm lint` | ESLint（警告数必须为 0）+ Prettier 格式检查 |
 | `pnpm typecheck` | 生成路由类型后执行 TypeScript 类型检查 |
-| `pnpm check` | 依次执行 lint → typecheck → build，与 CI 完全一致 |
+| `pnpm test` | 跑一次全部测试（Vitest，非监听模式） |
+| `pnpm check` | 依次执行 lint → typecheck → test → build，与 CI 完全一致 |
 
 **提交前必须在本地跑通 `pnpm check`。** CI 在每次 push 和每个 PR 上执行同一条命令，任何警告都会让流水线变红。
 
@@ -34,6 +35,17 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `src/components/` | 业务组件（页头、页脚等） |
 | `src/lib/` | 可复用逻辑与数据访问 |
 | `src/lib/config.ts` | **唯一**读取 `process.env` 的模块 |
+
+## 自动化工具（Day 2）
+
+- **技能**：`.dsh/skills/` 下四个。
+  - `component`：建组件 + 同名测试，风格照 `site-header.tsx`，不建 barrel 文件。
+  - `api-route`：建 `src/app/api/<name>/` 三件套（types / route / test），Zod 校验，400/404/409。
+  - `pre-deploy`：上线前四查（类型、测试、console.log、环境变量），只出表不修改代码。已设 `disable-model-invocation`，只在明确要求时运行。
+  - `pr-review`：读三份审查说明书，开三个子 agent，合并成一份带严重度的评审。
+- **审查员**：`.dsh/reviewers/` 下三份岗位说明（Bug / 性能 / 安全）。改完一批代码，优先走一遍评审，不要只靠 `pnpm check`。
+- **格式门禁**：`.githooks/pre-commit` 对暂存文件跑 Prettier。新克隆仓库要执行 `git config core.hooksPath .githooks` 才生效。不要用 `--no-verify` 绕过。
+- **环境变量自检**：`node scripts/check-env.mjs` 对比 `.env.example` 声明的必填项与 `process.env` / `.env.local`。
 
 ## 编码约定
 
