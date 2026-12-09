@@ -136,6 +136,8 @@ pnpm verify:deploy https://<你的预览域名>
 
 也可以手动指定要比对的 commit：`pnpm verify:deploy <地址> <commit 前 7 位>`。
 
+注意预览域名不是公开可访问的：不带 `iga_token` 直接请求会返回 401，带 token 时服务端先下发 Cookie 再跳转。脚本里已经自己收 Cookie 并跟随跳转，所以直接把控制台「预览」弹窗里那条完整链接（含 `?iga_token=…&iga_time=…`）整条粘贴进去即可，不要手动删掉查询串。
+
 ### 环境变量
 
 项目设置里可加 `APP_ENV=production`，让 `/settings` 显示生产环境而不是 `local`。`APP_COMMIT` 不用手动设——构建时会自动从 git 取到本次部署的 commit。

@@ -8,6 +8,9 @@ import { execFileSync } from "node:child_process";
  * 用法：
  *   node scripts/check-deployed.mjs <部署地址> [期望的 commit 前 7 位]
  *
+ * 地址可以带查询串（IGA Pages 的预览链接带 iga_token 校验参数），脚本会把
+ * 查询串原样带到每个子请求上；不带的话平台会直接返回 401。
+ *
  * 期望值省略时取本地 HEAD。退出码 0 表示全部通过，1 表示有未通过项。
  */
 
@@ -26,13 +29,39 @@ function localHead() {
   }
 }
 
+// 预览域名不直接放行带 token 的请求，而是先 Set-Cookie 再 307 跳到不带查询串的路径。
+// fetch 不像浏览器那样保存 cookie，所以这里自己收、自己带，否则第二跳必然 401。
+function mergeCookies(jar, setCookies) {
+  const merged = new Map(jar.map((item) => [item.split("=")[0], item]));
+  for (const item of setCookies) {
+    merged.set(item.split("=")[0], item);
+  }
+  return [...merged.values()];
+}
+
 async function fetchText(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { "user-agent": "workbot-deploy-check", connection: "close" },
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.text();
+  let jar = [];
+  let current = url;
+
+  for (let hop = 0; hop < 5; hop += 1) {
+    const response = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: jar.length > 0 ? { cookie: jar.join("; ") } : {},
+    });
+
+    jar = mergeCookies(jar, response.headers.getSetCookie());
+
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      current = new URL(location, current).href;
+      continue;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  }
+
+  throw new Error("跳转次数过多，放弃");
 }
 
 // /settings 把 commit 渲染在 <dd class="font-mono"> 里；流式注入时也可能只出现在 JSON 片段中。
@@ -58,9 +87,11 @@ async function main() {
   }
 
   let base;
+  let search = "";
   try {
     const parsed = new URL(rawBase);
     base = parsed.origin + parsed.pathname.replace(/\/$/, "");
+    search = parsed.search;
   } catch {
     console.error(`✗ 地址格式不正确：${rawBase}（要带 http:// 或 https://）`);
     return 1;
@@ -71,9 +102,14 @@ async function main() {
 
   let health;
   try {
-    health = JSON.parse(await fetchText(`${base}/api/health`));
+    health = JSON.parse(await fetchText(`${base}/api/health${search}`));
   } catch (error) {
-    console.error(`✗ 无法访问 ${base}/api/health：${error.message}`);
+    console.error(`✗ 无法访问 ${base}/api/health${search}：${error.message}`);
+    if (error.message.includes("401")) {
+      console.error(
+        "401 通常是预览链接缺少校验参数：把控制台弹窗里的完整地址（含 ?iga_token=...）整条粘进来。",
+      );
+    }
     return 1;
   }
 
@@ -89,14 +125,14 @@ async function main() {
   });
 
   try {
-    const shown = commitFromHtml(await fetchText(`${base}/settings`));
+    const shown = commitFromHtml(await fetchText(`${base}/settings${search}`));
     results.push({
       name: "设置页展示同一 commit",
       pass: shown === expected,
       detail: `页面 ${shown ?? "未找到"} / 期望 ${expected}`,
     });
   } catch (error) {
-    console.error(`✗ 无法访问 ${base}/settings：${error.message}`);
+    console.error(`✗ 无法访问 ${base}/settings${search}：${error.message}`);
     return 1;
   }
 
