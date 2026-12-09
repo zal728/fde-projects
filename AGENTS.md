@@ -57,6 +57,23 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 5. **改动必须通过 `pnpm check`** 才能提交。
 6. **一个功能一个分支、一个提交、一个 PR。** 提交信息用 Conventional Commits：`feat:`、`fix:`、`chore:`、`docs:`、`ci:`。提交信息是课程验收读取的依据，务必如实描述改了什么。
 
+## main 分支保护（Day 2 之后）
+
+`main` 上有规则集 `protect-main`，**直推会被 GitHub 拒绝**（报 `GH013: Changes must be made through a pull request`）。不要试图绕过，照下面走：
+
+```bash
+git switch -c <类型>/<短名>
+git add -A && git commit -m "type: ..."
+git push -u origin <分支名>
+gh pr create --fill
+# 等 check 绿
+gh pr merge <号> --merge
+```
+
+规则内容：必须走 PR；必须通过名为 `check` 的状态检查；禁止 force push；禁止删除分支。自己给自己开的 PR 不需要别人批准（`required_approving_review_count: 0`），但检查没绿就合不了。
+
+改规则只能在 GitHub 网页 `Settings → Rules`（或 `gh api repos/zal728/fde-projects/rulesets`）里动。CI 因基础设施原因坏了需要紧急提交时，先去那里把 enforcement 改成 disabled，推完再改回来——不要在仓库里留绕过脚本。
+
 ## 环境变量
 
 业务代码只读两个名字，且只从 `src/lib/config.ts` 取：
