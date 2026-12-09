@@ -21,6 +21,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `pnpm typecheck` | 生成路由类型后执行 TypeScript 类型检查 |
 | `pnpm test` | 跑一次全部测试（Vitest，非监听模式） |
 | `pnpm check` | 依次执行 lint → typecheck → test → build，与 CI 完全一致 |
+| `pnpm verify:deploy <地址>` | 部署后自检：线上 `/api/health` 与 `/settings` 的 commit 是否等于本地 `HEAD` |
 
 **提交前必须在本地跑通 `pnpm check`。** CI 在每次 push 和每个 PR 上执行同一条命令，任何警告都会让流水线变红。
 

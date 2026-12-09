@@ -124,6 +124,18 @@ CI 配置在 `.github/workflows/check.yml`：每次 push 到 `main` 以及每个
 
 需要长期可访问的地址，要在项目设置的「域名管理」里绑定自有域名；绑定后需要 SSL 证书，中国大陆加速区域还要求 ICP 备案。
 
+### 部署后自检
+
+每次上线后跑一条命令，就能确认线上确实在提供你刚推的那次构建：
+
+```
+pnpm verify:deploy https://<你的预览域名>
+```
+
+它做三件事：`/api/health` 返回 `ok`、返回的 commit 与本地 `HEAD` 一致、`/settings` 页面展示同一个 commit。任意一项不过就以非零退出码结束，并告诉你线上是 `local`（构建期没取到 commit）还是旧构建（该重新部署了）。
+
+也可以手动指定要比对的 commit：`pnpm verify:deploy <地址> <commit 前 7 位>`。
+
 ### 环境变量
 
 项目设置里可加 `APP_ENV=production`，让 `/settings` 显示生产环境而不是 `local`。`APP_COMMIT` 不用手动设——构建时会自动从 git 取到本次部署的 commit。
