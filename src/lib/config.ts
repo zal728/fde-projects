@@ -4,13 +4,15 @@ export type AppConfig = {
 };
 
 /**
- * The only module that reads process.env.
- * Everything else imports from here so configuration has one entry point.
+ * 全项目唯一读取配置的模块，其他文件只从这里 import。
  *
- * On Vercel both values are set at build time and at runtime.
- * Locally they are absent, so the page still renders with "local".
+ * APP_ENV 与 APP_COMMIT 不是手写进 .env 的变量：next.config.ts 在构建时算出
+ * 「当前环境」和「本次构建所用的 commit」，再通过 env 字段内联进来。因此它们
+ * 在运行时是常量，即使托管平台不注入任何 VERCEL_* 变量也能拿到真实 commit。
+ *
+ * 取值来源与兜底见 next.config.ts：平台注入 > CI 注入 > 本地 git > "local"。
  */
-const env = process.env.VERCEL_ENV ?? "local";
-const commit = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local";
+const env = process.env.APP_ENV || "local";
+const commit = process.env.APP_COMMIT || "local";
 
 export const config: AppConfig = { env, commit };
