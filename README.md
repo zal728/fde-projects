@@ -172,4 +172,5 @@ Day 1 的验收依赖一个能打开的生产地址，而 Vercel 在本地网络
 
 - **新增能力。** `next.config.ts` 在构建期解析环境与 commit，通过 `env` 字段内联；`APP_ENV` / `APP_COMMIT` 成为业务代码唯一读的两个名字。平台是否注入 `VERCEL_*`、是否装了 git 都不再影响结果。
 - **数据流向。** 推送 `main` → 平台克隆仓库 → 构建前 `next.config.ts` 读公开变量或 `.git` 得到 commit → 内联进产物 → `/api/health` 与 `/settings` 展示同一个 7 位值。
-- **卡点与解决。** 一是首个平台（EdgeOne Pages）把 Next 16 项目误判为纯静态站，日志出现 `No server-handler detected`，改用 IGA Pages 后构建通过；二是本机 `pnpm check` 在 Windows 上失败而 CI 通过，根因是 Prettier 默认要求 LF、仓库经 `core.autocrlf=true` 落成 CRLF，加 `.prettierrc.json` 设 `endOfLine: "auto"` 后两端一致。
+- **卡点与解决。** 一是首个平台（EdgeOne Pages）把 Next 16 项目误判为纯静态站，日志出现 `No server-handler detected`，改用 IGA Pages 后构建通过；二是本机 `pnpm check` 在 Windows 上失败而 CI 通过，根因是 Prettier 默认要求 LF、仓库经 `core.autocrlf=true` 落成 CRLF，加 `.prettierrc.json` 设 `endOfLine: "auto"` 后两端一致；三是自检脚本对接预览域名时一直 401——预览域名先下发 `iga_token` Cookie 再 307 跳转，而 `fetch` 不保存 Cookie，改成手动跟随跳转并自己维护 Cookie 后通过。
+- **上线结果。** 控制台项目设置里加了 `APP_ENV=production`，重新部署后线上 `/settings` 显示 `production`；`pnpm verify:deploy` 三项全绿，线上 `/api/health` 返回的 commit 与本地 `HEAD` 一致。
