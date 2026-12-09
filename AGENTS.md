@@ -58,12 +58,18 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 
 ## 环境变量
 
-`src/lib/config.ts` 读取两个变量：
+业务代码只读两个名字，且只从 `src/lib/config.ts` 取：
 
-- `VERCEL_ENV`：运行环境（`production` / `preview` / `development`）
-- `VERCEL_GIT_COMMIT_SHA`：取前 7 位作为对外展示的 commit 标识
+- `APP_ENV`：运行环境（`production` / `preview` / `local`）
+- `APP_COMMIT`：对外展示的 commit 标识，取前 7 位
 
-两者在 Vercel 上由平台在构建时和运行时注入；本地不存在时统一回落为 `local`，页面不得因为缺少变量而报错。
+两者都不是手写进 `.env` 的：`next.config.ts` 在构建期算好后通过 `env` 字段内联进产物，所以它们在运行时是常量。改这套逻辑只改 `next.config.ts`，不要在页面里另起一套读法。
+
+`APP_COMMIT` 解析顺序：`VERCEL_GIT_COMMIT_SHA` → `GITHUB_SHA` → `CI_COMMIT_SHA` → `COMMIT_SHA` → `git rev-parse HEAD` → 读 `.git/HEAD` → `local`。每一级失败都继续往下退，禁止写成会抛错的形式。
+
+`APP_ENV` 只认 `VERCEL_ENV` 或 `APP_ENV`，**不要用 `NODE_ENV` 推断环境**：`next build` 在本地也把 `NODE_ENV` 设为 `production`。
+
+新增变量时：先在 `src/lib/config.ts` 加导出，再决定它属于构建期常量还是运行时变量。构建期常量走 `next.config.ts` 的 `env`；运行时密钥走平台环境变量，并在 `.env.example` 里声明必填项，让 `scripts/check-env.mjs` 能拦住漏配。
 
 ## 运行环境
 

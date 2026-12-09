@@ -75,14 +75,20 @@ scripts/check-env.mjs       对比 .env.example 与当前环境变量
 
 ## 配置
 
-所有环境变量集中在 `src/lib/config.ts` 一处读取，其余代码只从该模块取值：
+所有配置集中在 `src/lib/config.ts` 一处读取，其余代码只从该模块取值。真正被业务代码读的只有两个名字：
 
-| 变量 | 用途 | 本地缺省 |
+| 变量 | 用途 | 缺省 |
 | --- | --- | --- |
-| `VERCEL_ENV` | 当前运行环境 | `local` |
-| `VERCEL_GIT_COMMIT_SHA` | 取前 7 位作为 commit 标识 | `local` |
+| `APP_ENV` | 当前运行环境 | `local` |
+| `APP_COMMIT` | 取构建所用 commit 的前 7 位 | `local` |
 
-在 Vercel 上这两个变量由平台注入，构建时与运行时都可用，因此 `/settings` 与 `/api/health` 在生产环境展示的是真实 commit，而在本地统一显示 `local`。
+这两个值不是手写进 `.env` 的，而是 `next.config.ts` 在**构建期**算好后通过 `env` 字段内联进产物，业务代码只当常量用。这样即使托管平台不注入任何提交信息，页面也能显示真实 commit。
+
+`APP_COMMIT` 的取值顺序：`VERCEL_GIT_COMMIT_SHA` → `GITHUB_SHA` → `CI_COMMIT_SHA` → `COMMIT_SHA` → `git rev-parse HEAD` → 直接读 `.git/HEAD` → `local`。任何一级取不到就继续往下退，不会让构建失败。
+
+`APP_ENV` 只认平台显式注入的 `VERCEL_ENV` 或 `APP_ENV`。不用 `NODE_ENV` 推断——`next build` 在本地也会把它设成 `production`，据此判断会把本地构建误标成生产环境。
+
+环境变量自检脚本 `node scripts/check-env.mjs` 只看 `.env.example` 里声明的必填项；上面两个由构建期生成，不写进 `.env.example`。
 
 ## 质量保障
 
@@ -94,7 +100,35 @@ CI 配置在 `.github/workflows/check.yml`：每次 push 到 `main` 以及每个
 
 ## 部署
 
-尚未接入托管平台。接入方式为在 Vercel 导入本仓库：分支推送生成预览部署，合并到 `main` 自动上线生产。代码无需改动，`VERCEL_ENV` 与 `VERCEL_GIT_COMMIT_SHA` 会被平台自动注入。
+托管在**火山引擎 IGA Pages**（全站加速 → Pages），从 Git 仓库自动构建，推送到 `main` 即上线。
+
+控制台：`https://console.volcengine.com/dcdn/pages`
+
+项目构建配置：
+
+| 项 | 值 |
+| --- | --- |
+| 框架 | Next.js |
+| 根目录 | `/` |
+| 输出目录 | 留空（用 Next.js 默认的 `.next`） |
+| 安装命令 | `pnpm install` |
+| 构建命令 | `pnpm build` |
+| Node.js 版本 | 22 |
+| 加速区域 | 中国大陆 |
+
+安装命令必须显式写 `pnpm install`，不能让平台自己猜。仓库有 `pnpm-lock.yaml`，用 npm 或 yarn 装会重新解析依赖，构建结果与 CI 不一致。
+
+### 地址与有效期
+
+部署成功后会分配一个 `*.preview.iga-pages.com` 预览域名，**有效期 3 小时，过期自动失效，可在部署记录里重新生成**。它只用于确认这次构建是否正常，不能当作长期地址。
+
+需要长期可访问的地址，要在项目设置的「域名管理」里绑定自有域名；绑定后需要 SSL 证书，中国大陆加速区域还要求 ICP 备案。
+
+### 环境变量
+
+项目设置里可加 `APP_ENV=production`，让 `/settings` 显示生产环境而不是 `local`。`APP_COMMIT` 不用手动设——构建时会自动从 git 取到本次部署的 commit。
+
+如果平台的 Next.js 适配器不认 Next.js 16 的新渲染模型（构建日志里出现 `No server-handler detected`、`pure project` 一类字样而构建产物为空），在项目设置里加一条 `NEXT_CACHE_COMPONENTS=off` 再重新部署，即可退回旧渲染模型，不需要改代码。
 
 ## 课程与验证
 
@@ -109,7 +143,7 @@ CI 配置在 `.github/workflows/check.yml`：每次 push 到 `main` 以及每个
 
 ### Day 1 —— 开发环境与 PR 闭环
 - **新增能力。** Next.js 16 + TypeScript + Tailwind 骨架，shadcn 组件（Button、Card、Badge）；一条 `pnpm check` 统一门禁并由 GitHub Actions 在 push 与 PR 上执行；`AGENTS.md` 约定文件；首批页面：首页、`/settings`、`/api/health`，以及 404 页、robots、站点图标、页面元数据与页脚。
-- **数据流向。** `src/lib/config.ts` 是全项目唯一读取 `process.env` 的模块，读取 `VERCEL_ENV` 与 `VERCEL_GIT_COMMIT_SHA` 前 7 位；`/api/health` 以 JSON 返回，`/settings` 以 Card + Badge 展示。本地两者均回落为 `local`。
+- **数据流向。** `src/lib/config.ts` 是全项目唯一读取配置的模块；`next.config.ts` 在构建期解析出环境与 commit 并内联，`/api/health` 以 JSON 返回，`/settings` 以 Card + Badge 展示。取不到时回落为 `local`。
 - **卡点与解决。** `pnpm check` 先报 `prettier: command not found`（脚手架不安装 Prettier，但检查脚本依赖它），补齐后又报 lockfile 格式错误。解决方式：`pnpm add -D prettier`、新增 `.prettierignore` 排除 `pnpm-lock.yaml`、`pnpm-workspace.yaml` 与 Markdown，再执行一次 `prettier --write .`。
 
 ### Day 2 —— 技能、审查与门禁
@@ -117,3 +151,11 @@ CI 配置在 `.github/workflows/check.yml`：每次 push 到 `main` 以及每个
 - **新增能力。** Vitest 测试跑道（`vitest.config.mts` 把 `@/` 映射到 `src/`，`pnpm check` 里插入测试步骤）；四个技能：`component`（建组件 + 测试）、`api-route`（types / route / test 三件套 + Zod 校验）、`pre-deploy`（上线前四查，只出表）、`pr-review`（三角度并行评审）；三份审查岗位说明（Bug / 性能 / 安全）；提交前 Prettier 门禁。
 - **数据流向。** 提问 → `.dsh/skills/<名>/SKILL.md` 的固定步骤 → 生成代码或跑检查；`git diff` → 三个子 agent 各出一份报告 → 合并成一份带严重度的评审；暂存文件 → pre-commit → Prettier → 回到暂存区。
 - **卡点与解决。** 一是技能文件被写成 `SKILL.MD`（大写），DSH 与 macOS 上会找不到，统一改成 `SKILL.md`；二是 Windows 上不能用 `jq` 读钩子入参，改成用 git 的 `pre-commit` 钩子对暂存文件跑 Prettier，效果等价且不依赖 AI 工具本身；三是新克隆仓库要执行 `git config core.hooksPath .githooks`，否则门禁不生效，已写进本节与「质量保障」。
+
+### 部署接续 —— 从 Vercel 换到 IGA Pages
+
+Day 1 的验收依赖一个能打开的生产地址，而 Vercel 在本地网络不可达，改用火山引擎 IGA Pages。
+
+- **新增能力。** `next.config.ts` 在构建期解析环境与 commit，通过 `env` 字段内联；`APP_ENV` / `APP_COMMIT` 成为业务代码唯一读的两个名字。平台是否注入 `VERCEL_*`、是否装了 git 都不再影响结果。
+- **数据流向。** 推送 `main` → 平台克隆仓库 → 构建前 `next.config.ts` 读公开变量或 `.git` 得到 commit → 内联进产物 → `/api/health` 与 `/settings` 展示同一个 7 位值。
+- **卡点与解决。** 一是首个平台（EdgeOne Pages）把 Next 16 项目误判为纯静态站，日志出现 `No server-handler detected`，改用 IGA Pages 后构建通过；二是本机 `pnpm check` 在 Windows 上失败而 CI 通过，根因是 Prettier 默认要求 LF、仓库经 `core.autocrlf=true` 落成 CRLF，加 `.prettierrc.json` 设 `endOfLine: "auto"` 后两端一致。
