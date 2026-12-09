@@ -1,6 +1,6 @@
 ---
 name: pre-deploy
-description: 上线前跑四道检查（类型、测试、console.log 残留、环境变量），只输出一张表和一句结论。
+description: 上线前跑四道检查（类型、测试、console.log 残留、环境变量），用户给了线上地址再加一道线上自检，最后只输出一张表和一句结论。
 disable-model-invocation: true
 ---
 
@@ -15,6 +15,18 @@ disable-model-invocation: true
 3. **console.log 残留**：用你的文件搜索工具在 `src/` 下搜 `console.log`，列出命中的文件和行号（Windows 上没有 grep，不要调 grep）
 4. **环境变量**：`node scripts/check-env.mjs`
 
+## 线上自检（用户给了地址才做）
+
+如果用户在这句话里给了线上地址（或预览链接），加做第 5 项：
+
+```
+pnpm verify:deploy <地址>
+```
+
+它会比对线上 `/api/health` 返回的 commit 与本地 `HEAD`，再确认 `/settings` 展示同一个值。三项全过才算线上真的在这次构建上。
+
+没给地址就跳过，不要自己猜域名。
+
 ## 输出格式
 
 | 检查 | 结果 | 说明 |
@@ -23,6 +35,8 @@ disable-model-invocation: true
 | 测试 | ✅ / ❌ | 几个用例通过、几个失败 |
 | console.log | ✅ / ❌ | 命中几处、在哪 |
 | 环境变量 | ✅ / ❌ | 缺哪几个 |
+
+给了地址时，表末追加一行 `线上自检`，写清线上 commit 与本地是否一致。
 
 最后一行二选一：`结论：可以发布` / `结论：先修 <最该修的那一条>`。
 

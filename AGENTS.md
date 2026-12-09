@@ -42,7 +42,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 - **技能**：`.dsh/skills/` 下四个。
   - `component`：建组件 + 同名测试，风格照 `site-header.tsx`，不建 barrel 文件。
   - `api-route`：建 `src/app/api/<name>/` 三件套（types / route / test），Zod 校验，400/404/409。
-  - `pre-deploy`：上线前四查（类型、测试、console.log、环境变量），只出表不修改代码。已设 `disable-model-invocation`，只在明确要求时运行。
+  - `pre-deploy`：上线前四查（类型、测试、console.log、环境变量），用户给了线上地址再追加 `pnpm verify:deploy` 比对线上 commit 与本地 HEAD，只出表不修改代码。已设 `disable-model-invocation`，只在明确要求时运行。
   - `pr-review`：读三份审查说明书，开三个子 agent，合并成一份带严重度的评审。
 - **审查员**：`.dsh/reviewers/` 下三份岗位说明（Bug / 性能 / 安全）。改完一批代码，优先走一遍评审，不要只靠 `pnpm check`。
 - **格式门禁**：`.githooks/pre-commit` 对暂存文件跑 Prettier。新克隆仓库要执行 `git config core.hooksPath .githooks` 才生效。不要用 `--no-verify` 绕过。
