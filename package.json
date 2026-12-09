@@ -10,7 +10,11 @@
     "typecheck": "next typegen && tsc --noEmit",
     "build": "next build",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "verify:deploy": "node scripts/check-deployed.mjs",
     "prepare": "node scripts/setup-hooks.mjs"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
