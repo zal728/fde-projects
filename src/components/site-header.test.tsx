@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import { SiteHeader } from "./site-header";
 
 describe("SiteHeader", () => {
-  it("包含产品名和两个链接", () => {
+  it("包含产品名和导航链接", () => {
     const html = renderToStaticMarkup(<SiteHeader />);
 
     expect(html).toContain("WorkBot");
     expect(html).toContain('href="/"');
+    expect(html).toContain('href="/requests"');
+    expect(html).toContain(">Requests</a>");
     expect(html).toContain('href="/settings"');
   });
 });
