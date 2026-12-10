@@ -38,7 +38,7 @@ export default function Home() {
         </p>
 
         <div className="mt-10 flex flex-wrap items-center gap-3">
-          <Button size="lg" render={<Link href="/settings" />}>
+          <Button size="lg" render={<Link href="/admin/settings" />}>
             Open settings
             <ArrowRight />
           </Button>
