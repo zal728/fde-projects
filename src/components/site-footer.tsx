@@ -8,7 +8,7 @@ export function SiteFooter() {
           WorkBot — an AI assistant for the teams that keep a company running.
         </p>
         <nav className="flex items-center gap-6">
-          <Link href="/settings" className="hover:text-foreground">
+          <Link href="/admin/settings" className="hover:text-foreground">
             Settings
           </Link>
           <Link href="/api/health" className="hover:text-foreground">

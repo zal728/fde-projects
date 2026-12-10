@@ -13,6 +13,6 @@ describe("SiteHeader", () => {
     expect(html).toContain(">Requests</a>");
     expect(html).toContain('href="/admin"');
     expect(html).toContain(">Admin</a>");
-    expect(html).toContain('href="/settings"');
+    expect(html).toContain('href="/admin/settings"');
   });
 });
