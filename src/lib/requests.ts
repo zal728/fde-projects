@@ -68,3 +68,18 @@ export async function listRequests(): Promise<Request[]> {
   await io();
   return [...store()].reverse();
 }
+
+/** 按 status 计数（后台总览的三张卡片用）。 */
+export function countRequestsByStatus(
+  requests: Request[],
+): Record<RequestStatus, number> {
+  const counts: Record<RequestStatus, number> = {
+    open: 0,
+    in_progress: 0,
+    done: 0,
+  };
+  for (const request of requests) {
+    counts[request.status] += 1;
+  }
+  return counts;
+}

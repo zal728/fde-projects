@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  countRequestsByStatus,
   createRequest,
   listRequests,
   requestInputSchema,
@@ -116,5 +117,28 @@ describe("listRequests", () => {
     expect(list).toHaveLength(1);
     expect(list[0].title).toBe("shared");
     expect(globalForRequests.workbotRequests).toHaveLength(1);
+  });
+});
+
+describe("countRequestsByStatus", () => {
+  it("按 status 计数，缺省为 0", () => {
+    const base = {
+      id: "x",
+      details: "",
+      team: "operations",
+      priority: "normal",
+      createdAt: "2026-12-11T00:00:00.000Z",
+    } as const;
+    const counts = countRequestsByStatus([
+      { ...base, title: "a", status: "open" },
+      { ...base, title: "b", status: "open" },
+      { ...base, title: "c", status: "done" },
+    ]);
+    expect(counts).toEqual({ open: 2, in_progress: 0, done: 1 });
+    expect(countRequestsByStatus([])).toEqual({
+      open: 0,
+      in_progress: 0,
+      done: 0,
+    });
   });
 });
