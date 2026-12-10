@@ -11,6 +11,9 @@ export function SiteHeader() {
           <Link href="/requests" className="hover:text-foreground">
             Requests
           </Link>
+          <Link href="/admin" className="hover:text-foreground">
+            Admin
+          </Link>
           <Link href="/settings" className="hover:text-foreground">
             Settings
           </Link>
