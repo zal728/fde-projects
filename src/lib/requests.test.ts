@@ -1,0 +1,120 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createRequest,
+  listRequests,
+  requestInputSchema,
+  type Request,
+} from "./requests";
+
+const globalForRequests = globalThis as unknown as {
+  workbotRequests?: Request[];
+};
+
+beforeEach(() => {
+  globalForRequests.workbotRequests = [];
+});
+
+describe("requestInputSchema", () => {
+  it("trim 掉 title 与 details 首尾空白", () => {
+    const parsed = requestInputSchema.safeParse({
+      title: "  Repair laptop  ",
+      details: "  screen is cracked  ",
+      team: "operations",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.title).toBe("Repair laptop");
+      expect(parsed.data.details).toBe("screen is cracked");
+    }
+  });
+
+  it("details 与 priority 缺省时取默认值", () => {
+    const parsed = requestInputSchema.safeParse({
+      title: "Order chairs",
+      team: "finance",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.details).toBe("");
+      expect(parsed.data.priority).toBe("normal");
+    }
+  });
+
+  it("拒绝非法 team 与 priority", () => {
+    const parsed = requestInputSchema.safeParse({
+      title: "x",
+      team: "marketing",
+      priority: "urgent",
+    });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe("createRequest", () => {
+  it("成功时生成 id、createdAt，status 默认 open", async () => {
+    const result = await createRequest({ title: "New hire", team: "support" });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.request.id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(Number.isNaN(Date.parse(result.request.createdAt))).toBe(false);
+      expect(result.request.status).toBe("open");
+    }
+  });
+
+  it("校验失败返回字段错误且不入库", async () => {
+    const bad = await createRequest({ title: "x", team: "marketing" });
+    expect(bad.success).toBe(false);
+    if (!bad.success) {
+      expect(bad.errors.team).toBeDefined();
+    }
+    expect(await listRequests()).toHaveLength(0);
+  });
+
+  it("拒绝缺失、纯空白与超长的 title", async () => {
+    for (const title of [undefined, "   ", "a".repeat(121)]) {
+      const result = await createRequest({ title, team: "operations" });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.errors.title).toBeDefined();
+      }
+    }
+    expect(await listRequests()).toHaveLength(0);
+  });
+
+  it("拒绝非法 priority 且不入库", async () => {
+    const result = await createRequest({
+      title: "x",
+      team: "operations",
+      priority: "urgent",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.priority).toBeDefined();
+    }
+    expect(await listRequests()).toHaveLength(0);
+  });
+});
+
+describe("listRequests", () => {
+  it("newest 在前", async () => {
+    const first = await createRequest({ title: "first", team: "operations" });
+    const second = await createRequest({ title: "second", team: "finance" });
+    const list = await listRequests();
+    expect(list).toHaveLength(2);
+    if (first.success && second.success) {
+      expect(list[0].id).toBe(second.request.id);
+      expect(list[1].id).toBe(first.request.id);
+    }
+  });
+
+  it("列表挂 globalThis：重新加载模块后仍是同一份数据", async () => {
+    await createRequest({ title: "shared", team: "support" });
+    vi.resetModules();
+    const fresh = await import("./requests");
+    const list = await fresh.listRequests();
+    expect(list).toHaveLength(1);
+    expect(list[0].title).toBe("shared");
+    expect(globalForRequests.workbotRequests).toHaveLength(1);
+  });
+});

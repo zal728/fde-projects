@@ -1,0 +1,70 @@
+import { io } from "next/cache";
+import { z } from "zod";
+
+/**
+ * 请求的输入 schema：表单、API 与类型推导共用这一份，不许另抄。
+ * title 必填且 trim 后 1–120 字符；details 可空默认 ""；
+ * team / priority 为枚举，priority 默认 normal。
+ */
+export const requestInputSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  details: z.string().trim().default(""),
+  team: z.enum(["operations", "finance", "support"]),
+  priority: z.enum(["low", "normal", "high"]).default("normal"),
+});
+
+export type RequestInput = z.infer<typeof requestInputSchema>;
+
+export const requestStatusSchema = z.enum(["open", "in_progress", "done"]);
+export type RequestStatus = z.infer<typeof requestStatusSchema>;
+
+/** 入库后的完整请求：输入字段 + id / createdAt / status。 */
+export const requestSchema = requestInputSchema.extend({
+  id: z.string(),
+  createdAt: z.string(),
+  status: requestStatusSchema,
+});
+
+export type Request = z.infer<typeof requestSchema>;
+
+export type FieldErrors = { [key: string]: string[] | undefined };
+
+export type CreateRequestResult =
+  { success: true; request: Request } | { success: false; errors: FieldErrors };
+
+/**
+ * 内存列表挂在 globalThis 上：Next 每个路由单独打包，模块级数组会变成
+ * 一路由一份；globalThis 才是同进程内所有路由共享的那一份。
+ */
+const globalForRequests = globalThis as unknown as {
+  workbotRequests?: Request[];
+};
+
+function store(): Request[] {
+  return (globalForRequests.workbotRequests ??= []);
+}
+
+/** 校验失败返回字段错误且不入库；成功生成 id / createdAt，status 默认 open。 */
+export async function createRequest(
+  input: unknown,
+): Promise<CreateRequestResult> {
+  const parsed = requestInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, errors: z.flattenError(parsed.error).fieldErrors };
+  }
+  await io();
+  const request: Request = {
+    ...parsed.data,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    status: "open",
+  };
+  store().push(request);
+  return { success: true, request };
+}
+
+/** newest 在前。io() 标记请求期读取，避免列表被构建期冻结。 */
+export async function listRequests(): Promise<Request[]> {
+  await io();
+  return [...store()].reverse();
+}
