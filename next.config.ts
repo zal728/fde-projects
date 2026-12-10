@@ -58,10 +58,8 @@ function resolveCommit(): string {
   return sha ? sha.slice(0, 7) : "local";
 }
 
-// 不根据 NODE_ENV 猜：next build 在本地也把 NODE_ENV 设成 production，
-// 据此判断会把本地构建标成生产环境。只认平台显式注入的值。
 function resolveEnv(): string {
-  return process.env.VERCEL_ENV ?? process.env.APP_ENV ?? "local";
+  return process.env.VERCEL_ENV || process.env.APP_ENV || "local";
 }
 
 // Cache Components 与 Partial Prefetching 是 Next.js 16 的新渲染模型。
