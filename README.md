@@ -174,3 +174,9 @@ Day 1 的验收依赖一个能打开的生产地址，而 Vercel 在本地网络
 - **数据流向。** 推送 `main` → 平台克隆仓库 → 构建前 `next.config.ts` 读公开变量或 `.git` 得到 commit → 内联进产物 → `/api/health` 与 `/settings` 展示同一个 7 位值。
 - **卡点与解决。** 一是首个平台（EdgeOne Pages）把 Next 16 项目误判为纯静态站，日志出现 `No server-handler detected`，改用 IGA Pages 后构建通过；二是本机 `pnpm check` 在 Windows 上失败而 CI 通过，根因是 Prettier 默认要求 LF、仓库经 `core.autocrlf=true` 落成 CRLF，加 `.prettierrc.json` 设 `endOfLine: "auto"` 后两端一致；三是自检脚本对接预览域名时一直 401——预览域名先下发 `iga_token` Cookie 再 307 跳转，而 `fetch` 不保存 Cookie，改成手动跟随跳转并自己维护 Cookie 后通过。
 - **上线结果。** 控制台项目设置里加了 `APP_ENV=production`，重新部署后线上 `/settings` 显示 `production`；`pnpm verify:deploy` 三项全绿，线上 `/api/health` 返回的 commit 与本地 `HEAD` 一致。
+
+### Day 3 —— AI SDLC 全流程
+
+- 新增能力：Linear 工作区 20 张工单（WB-1~4 补录 Done）；DSH 接通 Linear/GitHub/Figma 三个 MCP；请求功能全链路：数据模型、提交表单、列表、API、管理后台（外壳/总览/设置迁移），7 个功能 PR 全部合并上线。
+- 数据流向：Linear 工单验收标准 → DSH 实现 → pr-review/check 门禁 → PR 合并 → IGA Pages 部署 → verify:deploy + 线上手测。表单/API/类型共用同一个 Zod schema。
+- 卡点与解决：DSH 无 OAuth，三家 MCP 全部改 token 请求头；Figma 官方 MCP 要付费席位，换 Framelink + 免费 PAT；Windows 下 stdio 命令要套 cmd /c。
