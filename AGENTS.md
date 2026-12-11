@@ -8,7 +8,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 
 本仓库同时是 Plank AI FDE 课程（40 天）的唯一工程：每天在同一个项目上叠加一层能力，不设按天拆分的目录。项目本身就是交付物。
 
-当前进度：Day 2 完成——测试跑道、四个技能、三角度审查、提交前格式门禁。
+当前进度：Day 3 完成——Linear 工单化、三个 MCP 接入、请求功能全链路上线（WB-5 至 WB-11）。
 
 ## 常用命令
 
@@ -21,7 +21,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `pnpm typecheck` | 生成路由类型后执行 TypeScript 类型检查 |
 | `pnpm test` | 跑一次全部测试（Vitest，非监听模式） |
 | `pnpm check` | 依次执行 lint → typecheck → test → build，与 CI 完全一致 |
-| `pnpm verify:deploy <地址>` | 部署后自检：线上 `/api/health` 与 `/settings` 的 commit 是否等于本地 `HEAD` |
+| `pnpm verify:deploy <地址>` | 部署后自检：线上 `/api/health` 与 `/admin/settings` 的 commit 是否等于本地 `HEAD`（旧 `/settings` 会 307 过去，脚本自己跟跳转） |
 
 **提交前必须在本地跑通 `pnpm check`。** CI 在每次 push 和每个 PR 上执行同一条命令，任何警告都会让流水线变红。
 
@@ -47,6 +47,12 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 - **审查员**：`.dsh/reviewers/` 下三份岗位说明（Bug / 性能 / 安全）。改完一批代码，优先走一遍评审，不要只靠 `pnpm check`。
 - **格式门禁**：`.githooks/pre-commit` 对暂存文件跑 Prettier。新克隆仓库要执行 `git config core.hooksPath .githooks` 才生效。不要用 `--no-verify` 绕过。
 - **环境变量自检**：`node scripts/check-env.mjs` 对比 `.env.example` 声明的必填项与 `process.env` / `.env.local`。
+
+## 外部系统（Day 3）
+
+- 工单在 Linear（团队 WB），本地镜像 `docs/backlog.md`，两边编号一致。领活先读工单验收标准，提交信息带 `(WB-x)`，合并后把工单标 Done。
+- MCP：DSH 侧配置在用户目录 profile（token 不进仓库）；仓库根 `.mcp.json` 是对齐课程用的声明，DSH 不读它。
+- 请求数据目前是 globalThis 内存存储，重启即清零，Day 5 换数据库。别在这之前引入任何持久化。
 
 ## 编码约定
 
