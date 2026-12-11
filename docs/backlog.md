@@ -8,13 +8,13 @@
 | WB-2 | 设置页（环境与 commit 展示） | S | Done | - |
 | WB-3 | 健康检查接口 /api/health | S | Done | - |
 | WB-4 | CI 门禁与部署流水线 | M | Done | - |
-| WB-5 | 请求数据模型与内存存储 | S | Backlog | - |
-| WB-6 | 提交请求表单 /requests/new | M | Backlog | [Figma：New request](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-2) |
-| WB-7 | 请求列表 /requests | S | Backlog | [Figma：Requests](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-170) |
-| WB-8 | 请求 API GET/POST /api/requests | M | Backlog | - |
-| WB-9 | 管理后台外壳 /admin 布局 | S | Backlog | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
-| WB-10 | 后台总览页（状态计数 + 最新请求） | S | Backlog | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
-| WB-11 | 设置页迁入 /admin/settings | S | Backlog | - |
+| WB-5 | 请求数据模型与内存存储 | S | Done | - |
+| WB-6 | 提交请求表单 /requests/new | M | Done | [Figma：New request](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-2) |
+| WB-7 | 请求列表 /requests | S | Done | [Figma：Requests](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-170) |
+| WB-8 | 请求 API GET/POST /api/requests | M | Done | - |
+| WB-9 | 管理后台外壳 /admin 布局 | S | Done | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
+| WB-10 | 后台总览页（状态计数 + 最新请求） | S | Done | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
+| WB-11 | 设置页迁入 /admin/settings | S | Done | - |
 | WB-12 | 请求详情页 /requests/[id] | S | Backlog | - |
 | WB-13 | 请求状态流转（open → in_progress → done） | S | Backlog | - |
 | WB-14 | 列表按团队与状态筛选 | S | Backlog | - |

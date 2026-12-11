@@ -26,11 +26,13 @@ pnpm install
 pnpm dev
 ```
 
-启动后打开 http://localhost:3000。三个可访问的地址：
+启动后打开 http://localhost:3000。主要地址：
 
 - `/` —— 产品首页
-- `/settings` —— 展示当前运行环境与所服务的 commit
+- `/requests` —— 请求列表，`/requests/new` 提交新请求
+- `/admin` —— 后台总览（状态计数 + 最新请求），`/admin/settings` 展示当前运行环境与所服务的 commit（旧 `/settings` 会重定向到这里）
 - `/api/health` —— 返回 `{"status":"ok","commit":"..."}`
+- `/api/requests` —— 请求列表的 JSON 接口（GET），`POST` 同路径创建
 
 停止服务：终端按 `Ctrl + C`。若 3000 端口被占用，可执行 `pnpm dev --port 3001`。
 
@@ -51,24 +53,35 @@ pnpm dev
 ```
 src/
 ├── app/
-│   ├── layout.tsx          全局布局：页头、页脚、站点元数据
-│   ├── page.tsx            首页
-│   ├── not-found.tsx       404 页
-│   ├── robots.ts           生成 robots.txt
-│   ├── icon.svg            站点图标
-│   ├── settings/page.tsx   设置页
-│   └── api/health/route.ts 健康检查接口
+│   ├── layout.tsx              全局布局：页头、页脚、站点元数据
+│   ├── page.tsx                首页
+│   ├── not-found.tsx           404 页
+│   ├── robots.ts               生成 robots.txt
+│   ├── icon.svg                站点图标
+│   ├── requests/page.tsx       请求列表（Suspense + 请求期渲染）
+│   ├── requests/new/           提交表单：page.tsx + actions.ts（Server Action）
+│   ├── admin/layout.tsx        后台外壳：左侧导航 + 内容区
+│   ├── admin/page.tsx          后台总览：状态计数 + 最新 5 条
+│   ├── admin/settings/page.tsx 设置页（环境与 commit）
+│   ├── settings/page.tsx       旧地址，redirect 到 /admin/settings
+│   └── api/
+│       ├── health/route.ts     健康检查接口
+│       └── requests/           GET/POST /api/requests（types / route / test）
 ├── components/
-│   ├── ui/                 shadcn 组件（Button、Card、Badge）
-│   ├── site-header.tsx     页头
-│   └── site-footer.tsx     页脚
+│   ├── ui/                     shadcn 组件（Button、Card、Badge、Input、Textarea、Table）
+│   ├── site-header.tsx         页头
+│   ├── site-footer.tsx         页脚
+│   ├── request-form.tsx        提交表单（客户端组件，useActionState 显示字段错误）
+│   └── requests-table.tsx      请求表格，列表页与后台总览共用
 └── lib/
-    ├── config.ts           唯一读取环境变量的模块
-    └── utils.ts            通用工具
+    ├── config.ts               唯一读取环境变量的模块
+    ├── requests.ts             请求的 Zod schema、内存存储、createRequest/listRequests
+    └── utils.ts                通用工具
 
 .dsh/
 ├── skills/                 可复用的工作流程（component / api-route / pre-deploy / pr-review）
 └── reviewers/              Bug、性能、安全三份审查岗位说明
+docs/backlog.md             20 张工单与验收标准（与 Linear 同步）
 scripts/check-env.mjs       对比 .env.example 与当前环境变量
 .githooks/pre-commit        提交前对暂存文件跑 Prettier
 ```
@@ -132,7 +145,7 @@ CI 配置在 `.github/workflows/check.yml`：每次 push 到 `main` 以及每个
 pnpm verify:deploy https://<你的预览域名>
 ```
 
-它做三件事：`/api/health` 返回 `ok`、返回的 commit 与本地 `HEAD` 一致、`/settings` 页面展示同一个 commit。任意一项不过就以非零退出码结束，并告诉你线上是 `local`（构建期没取到 commit）还是旧构建（该重新部署了）。
+它做三件事：`/api/health` 返回 `ok`、返回的 commit 与本地 `HEAD` 一致、`/admin/settings` 页面展示同一个 commit（旧 `/settings` 会 307 过去，脚本自己跟随跳转）。任意一项不过就以非零退出码结束，并告诉你线上是 `local`（构建期没取到 commit）还是旧构建（该重新部署了）。
 
 也可以手动指定要比对的 commit：`pnpm verify:deploy <地址> <commit 前 7 位>`。
 
@@ -140,7 +153,7 @@ pnpm verify:deploy https://<你的预览域名>
 
 ### 环境变量
 
-项目设置里可加 `APP_ENV=production`，让 `/settings` 显示生产环境而不是 `local`。`APP_COMMIT` 不用手动设——构建时会自动从 git 取到本次部署的 commit。
+项目设置里可加 `APP_ENV=production`，让 `/admin/settings` 显示生产环境而不是 `local`。`APP_COMMIT` 不用手动设——构建时会自动从 git 取到本次部署的 commit。
 
 如果平台的 Next.js 适配器不认 Next.js 16 的新渲染模型（构建日志里出现 `No server-handler detected`、`pure project` 一类字样而构建产物为空），在项目设置里加一条 `NEXT_CACHE_COMPONENTS=off` 再重新部署，即可退回旧渲染模型，不需要改代码。
 
