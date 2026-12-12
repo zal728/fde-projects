@@ -6,6 +6,8 @@ import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
 import { getRequestById, type Request } from "@/lib/requests";
 
+import { StatusActions } from "./status-actions";
+
 export const metadata: Metadata = {
   title: "Request",
 };
@@ -86,6 +88,7 @@ function RequestBody({ request }: { request: Request }) {
           No details were added.
         </p>
       )}
+      <StatusActions request={request} />
     </article>
   );
 }
