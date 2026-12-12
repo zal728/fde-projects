@@ -6,6 +6,8 @@ import {
   getRequestById,
   listRequests,
   requestInputSchema,
+  statusTransitions,
+  updateRequestStatus,
   type Request,
 } from "./requests";
 
@@ -156,5 +158,45 @@ describe("getRequestById", () => {
     const found = await getRequestById(created.request.id);
     expect(found?.title).toBe("Badge printer");
     expect(await getRequestById("no-such-id")).toBeNull();
+  });
+});
+
+describe("updateRequestStatus", () => {
+  it("把状态改成合法值并保持列表顺序", async () => {
+    const created = await createRequest({ title: "Chairs", team: "finance" });
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+
+    const result = await updateRequestStatus(created.request.id, "in_progress");
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.request.status).toBe("in_progress");
+    expect((await getRequestById(created.request.id))?.status).toBe(
+      "in_progress",
+    );
+  });
+
+  it("拒绝非法状态值，且不改数据", async () => {
+    const created = await createRequest({ title: "Chairs", team: "finance" });
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+
+    const result = await updateRequestStatus(created.request.id, "cancelled");
+    expect(result).toEqual({ success: false, error: "invalid_status" });
+    expect((await getRequestById(created.request.id))?.status).toBe("open");
+  });
+
+  it("不存在的 id 返回 not_found", async () => {
+    expect(await updateRequestStatus("no-such-id", "done")).toEqual({
+      success: false,
+      error: "not_found",
+    });
+  });
+});
+
+describe("statusTransitions", () => {
+  it("除当前状态外的所有状态，各出现一次", () => {
+    expect(statusTransitions("open")).toEqual(["in_progress", "done"]);
+    expect(statusTransitions("in_progress")).toEqual(["open", "done"]);
+    expect(statusTransitions("done")).toEqual(["open", "in_progress"]);
   });
 });

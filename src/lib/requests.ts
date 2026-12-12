@@ -75,6 +75,38 @@ export async function getRequestById(id: string): Promise<Request | null> {
   return store().find((request) => request.id === id) ?? null;
 }
 
+/** 详情页要显示哪些按钮：除当前状态以外的所有状态。 */
+export function statusTransitions(current: RequestStatus): RequestStatus[] {
+  return requestStatusSchema.options.filter((status) => status !== current);
+}
+
+export type UpdateStatusResult =
+  | { success: true; request: Request }
+  | { success: false; error: "invalid_status" | "not_found" };
+
+/**
+ * 改状态：先过 requestStatusSchema，非法状态值直接拒绝；
+ * 再找那条请求，找不到返回 not_found。原位替换，保持列表顺序不变。
+ */
+export async function updateRequestStatus(
+  id: string,
+  status: unknown,
+): Promise<UpdateStatusResult> {
+  const parsed = requestStatusSchema.safeParse(status);
+  if (!parsed.success) {
+    return { success: false, error: "invalid_status" };
+  }
+  await io();
+  const list = store();
+  const index = list.findIndex((request) => request.id === id);
+  if (index === -1) {
+    return { success: false, error: "not_found" };
+  }
+  const updated: Request = { ...list[index], status: parsed.data };
+  list[index] = updated;
+  return { success: true, request: updated };
+}
+
 /** 按 status 计数（后台总览的三张卡片用）。 */
 export function countRequestsByStatus(
   requests: Request[],
