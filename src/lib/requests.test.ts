@@ -200,3 +200,23 @@ describe("statusTransitions", () => {
     expect(statusTransitions("done")).toEqual(["open", "in_progress"]);
   });
 });
+
+describe("listRequests 过滤", () => {
+  it("按 team / status 过滤，且 newest 仍在前", async () => {
+    await createRequest({ title: "ops one", team: "operations" });
+    await createRequest({ title: "fin one", team: "finance" });
+    const third = await createRequest({ title: "ops two", team: "operations" });
+    expect(third.success).toBe(true);
+    if (!third.success) return;
+    await updateRequestStatus(third.request.id, "done");
+
+    const ops = await listRequests({ team: "operations" });
+    expect(ops.map((r) => r.title)).toEqual(["ops two", "ops one"]);
+
+    const done = await listRequests({ status: "done" });
+    expect(done.map((r) => r.title)).toEqual(["ops two"]);
+
+    const both = await listRequests({ team: "finance", status: "done" });
+    expect(both).toHaveLength(0);
+  });
+});

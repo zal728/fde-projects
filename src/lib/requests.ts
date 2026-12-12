@@ -63,10 +63,19 @@ export async function createRequest(
   return { success: true, request };
 }
 
-/** newest 在前。io() 标记请求期读取，避免列表被构建期冻结。 */
-export async function listRequests(): Promise<Request[]> {
+/** newest 在前。io() 标记请求期读取，避免列表被构建期冻结。可选按 team / status 过滤。 */
+export async function listRequests(filters?: {
+  team?: Request["team"];
+  status?: RequestStatus;
+}): Promise<Request[]> {
   await io();
-  return [...store()].reverse();
+  const all = [...store()].reverse();
+  if (!filters) return all;
+  return all.filter(
+    (request) =>
+      (filters.team === undefined || request.team === filters.team) &&
+      (filters.status === undefined || request.status === filters.status),
+  );
 }
 
 /** 按 id 取单条；找不到返回 null。io() 标记请求期读取。 */

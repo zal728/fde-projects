@@ -2,15 +2,23 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { RequestFiltersBar } from "@/components/request-filters";
 import { RequestsTable } from "@/components/requests-table";
 import { Button } from "@/components/ui/button";
+import { requestFiltersSchema } from "@/lib/filters";
 import { listRequests } from "@/lib/requests";
 
 export const metadata: Metadata = {
   title: "Requests",
 };
 
-export default function RequestsPage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default function RequestsPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
   return (
     <main className="mx-auto w-full max-w-5xl px-6 py-16">
       <div className="flex items-start justify-between gap-4">
@@ -29,13 +37,23 @@ export default function RequestsPage() {
           </p>
         }
       >
-        <RequestsList />
+        <FilteredRequests searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function RequestsList() {
-  const requests = await listRequests();
-  return <RequestsTable requests={requests} />;
+async function FilteredRequests({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  const filters = requestFiltersSchema.parse(await searchParams);
+  const requests = await listRequests(filters);
+  return (
+    <>
+      <RequestFiltersBar filters={filters} />
+      <RequestsTable requests={requests} />
+    </>
+  );
 }
