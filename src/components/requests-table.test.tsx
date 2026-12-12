@@ -36,6 +36,14 @@ describe("RequestsTable", () => {
     expect(markup).toContain("2026-12-11 08:00 UTC");
   });
 
+  it("每条标题链接到自己的详情页", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable requests={[makeRequest({ id: "req-42" })]} />,
+    );
+    expect(markup).toContain('href="/requests/req-42"');
+    expect(markup).toContain("Repair laptop</a>");
+  });
+
   it("空态给文案和去表单的按钮", () => {
     const markup = renderToStaticMarkup(<RequestsTable requests={[]} />);
     expect(markup).toContain("No requests yet.");

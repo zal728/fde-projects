@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   countRequestsByStatus,
   createRequest,
+  getRequestById,
   listRequests,
   requestInputSchema,
   type Request,
@@ -140,5 +141,20 @@ describe("countRequestsByStatus", () => {
       in_progress: 0,
       done: 0,
     });
+  });
+});
+
+describe("getRequestById", () => {
+  it("按 id 返回那条请求，找不到返回 null", async () => {
+    const created = await createRequest({
+      title: "Badge printer",
+      team: "operations",
+    });
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+
+    const found = await getRequestById(created.request.id);
+    expect(found?.title).toBe("Badge printer");
+    expect(await getRequestById("no-such-id")).toBeNull();
   });
 });

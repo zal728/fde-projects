@@ -69,6 +69,12 @@ export async function listRequests(): Promise<Request[]> {
   return [...store()].reverse();
 }
 
+/** 按 id 取单条；找不到返回 null。io() 标记请求期读取。 */
+export async function getRequestById(id: string): Promise<Request | null> {
+  await io();
+  return store().find((request) => request.id === id) ?? null;
+}
+
 /** 按 status 计数（后台总览的三张卡片用）。 */
 export function countRequestsByStatus(
   requests: Request[],
