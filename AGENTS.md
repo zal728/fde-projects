@@ -36,6 +36,8 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `src/components/` | 业务组件（页头、页脚等） |
 | `src/lib/` | 可复用逻辑与数据访问 |
 | `src/lib/config.ts` | **唯一**读取 `process.env` 的模块 |
+| `content/policies/` | 政策 Markdown。一政策一文件，文件名即 slug，规矩见该目录的 `AGENTS.md` |
+| `site/` | 公开官网，独立 Next.js 应用（`workbot-site`，3001 端口），有自己的配置和 check，根 check 会带上它 |
 
 ## 自动化工具（Day 2）
 

@@ -43,9 +43,22 @@ describe("policyFrontMatterSchema", () => {
 });
 
 describe("政策文件", () => {
-  it("8 篇全部能读出来并通过校验，按标题排序", () => {
+  it("8 篇基线政策全部能读出来并通过校验，按标题排序", () => {
     const policies = getAllPolicies();
-    expect(policies).toHaveLength(8);
+    const slugs = policies.map((policy) => policy.slug);
+    // 只校验「至少这 8 篇在」：照 AGENTS.md 加第 9 篇不该让测试挂掉
+    for (const expected of [
+      "customer-refunds",
+      "data-retention",
+      "expense-reimbursement",
+      "incident-response",
+      "remote-work",
+      "support-response-times",
+      "travel-booking",
+      "vendor-onboarding",
+    ]) {
+      expect(slugs).toContain(expected);
+    }
     for (const policy of policies) {
       expect(policy.title.length).toBeGreaterThan(0);
       expect(policy.body.length).toBeGreaterThan(0);
