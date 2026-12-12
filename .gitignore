@@ -43,3 +43,7 @@ yarn-error.log*
 next-env.d.ts
 
 *.log
+# site（官网子应用）
+/site/node_modules
+/site/.next/
+/site/out/
