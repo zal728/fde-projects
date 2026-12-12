@@ -29,12 +29,20 @@ pnpm dev
 启动后打开 http://localhost:3000。主要地址：
 
 - `/` —— 产品首页
-- `/requests` —— 请求列表，`/requests/new` 提交新请求
+- `/requests` —— 请求列表，`/requests/new` 提交新请求，`/requests/<id>` 看单条详情
+- `/policies` —— 公司政策列表，`/policies/<slug>` 看正文
 - `/admin` —— 后台总览（状态计数 + 最新请求），`/admin/settings` 展示当前运行环境与所服务的 commit（旧 `/settings` 会重定向到这里）
 - `/api/health` —— 返回 `{"status":"ok","commit":"..."}`
 - `/api/requests` —— 请求列表的 JSON 接口（GET），`POST` 同路径创建
 
 停止服务：终端按 `Ctrl + C`。若 3000 端口被占用，可执行 `pnpm dev --port 3001`。
+
+仓库里还有第二个 Next 应用：公开官网在 `site/`，包名 `workbot-site`，固定跑在 3001 端口：
+
+```bash
+pnpm --filter workbot-site dev    # http://localhost:3001
+pnpm --filter workbot-site build
+```
 
 ## 可用脚本
 
@@ -46,7 +54,7 @@ pnpm dev
 | `pnpm lint` | ESLint（零警告）与 Prettier 格式检查 |
 | `pnpm typecheck` | 生成路由类型后执行类型检查 |
 | `pnpm test` | 跑一次全部测试（Vitest） |
-| `pnpm check` | lint → typecheck → test → build，与 CI 使用同一条命令 |
+| `pnpm check` | lint → typecheck → test → build，与 CI 使用同一条命令；末尾会顺带跑 `site/` 的 check |
 
 ## 目录结构
 
@@ -58,13 +66,16 @@ src/
 │   ├── not-found.tsx           404 页
 │   ├── robots.ts               生成 robots.txt
 │   ├── icon.svg                站点图标
-│   ├── requests/page.tsx       请求列表（Suspense + 请求期渲染）
+│   ├── requests/page.tsx       请求列表（Suspense + 请求期渲染 + 筛选）
+│   ├── requests/[id]/          单条详情：page.tsx + actions.ts（状态 Server Action）
 │   ├── requests/new/           提交表单：page.tsx + actions.ts（Server Action）
+│   ├── policies/               政策列表与 /policies/[slug] 详情
 │   ├── admin/layout.tsx        后台外壳：左侧导航 + 内容区
 │   ├── admin/page.tsx          后台总览：状态计数 + 最新 5 条
 │   ├── admin/settings/page.tsx 设置页（环境与 commit）
 │   ├── settings/page.tsx       旧地址，redirect 到 /admin/settings
 │   └── api/
+│       ├── AGENTS.md           API 路由目录的规矩（进目录先读）
 │       ├── health/route.ts     健康检查接口
 │       └── requests/           GET/POST /api/requests（types / route / test）
 ├── components/
@@ -72,12 +83,18 @@ src/
 │   ├── site-header.tsx         页头
 │   ├── site-footer.tsx         页脚
 │   ├── request-form.tsx        提交表单（客户端组件，useActionState 显示字段错误）
+│   ├── request-filters.tsx     团队/状态筛选（纯链接，筛过的列表有自己的网址）
+│   ├── status-actions.tsx      详情页的状态按钮，共用一个 form
 │   └── requests-table.tsx      请求表格，列表页与后台总览共用
 └── lib/
     ├── config.ts               唯一读取环境变量的模块
-    ├── requests.ts             请求的 Zod schema、内存存储、createRequest/listRequests
+    ├── requests.ts             请求的 Zod schema、存储、增删查与状态流转
+    ├── filters.ts              列表筛选参数的 schema 与链接拼装
+    ├── policies.ts             政策文件的读取与 frontmatter 校验
     └── utils.ts                通用工具
 
+content/policies/             政策 Markdown：一政策一文件，文件名即 slug
+site/                         公开官网：第二个 Next 应用，3001 端口
 .dsh/
 ├── skills/                 可复用的工作流程（component / api-route / pre-deploy / pr-review）
 └── reviewers/              Bug、性能、安全三份审查岗位说明
@@ -193,3 +210,11 @@ Day 1 的验收依赖一个能打开的生产地址，而 Vercel 在本地网络
 - 新增能力：Linear 工作区 20 张工单（WB-1~4 补录 Done）；DSH 接通 Linear/GitHub/Figma 三个 MCP；请求功能全链路：数据模型、提交表单、列表、API、管理后台（外壳/总览/设置迁移），7 个功能 PR 全部合并上线。
 - 数据流向：Linear 工单验收标准 → DSH 实现 → pr-review/check 门禁 → PR 合并 → IGA Pages 部署 → verify:deploy + 线上手测。表单/API/类型共用同一个 Zod schema。
 - 卡点与解决：DSH 无 OAuth，三家 MCP 全部改 token 请求头；Figma 官方 MCP 要付费席位，换 Framelink + 免费 PAT；Windows 下 stdio 命令要套 cmd /c。
+
+### Day 4 —— 并行工单、目录级规矩、第二个应用
+
+- **新增能力。** 四张互不依赖的工单一次排开：WB-12 请求详情页、WB-13 状态流转（open → in_progress → done，可重新打开）、WB-14 列表按团队与状态筛选、WB-15 公司政策库（`content/policies/*.md` + `/policies`）；外加 WB-22 公开官网 `site/`，作为同仓库第二个 Next 应用。同时立了文件夹级规矩：`src/app/api/AGENTS.md` 与 `content/policies/AGENTS.md` 只管自己那一个目录，根 `AGENTS.md` 里登记一条「进目录先读」，避免规矩在别处被误用。
+- **数据流向。** 工单 → 各自分支 → `pnpm check` → PR → 合并 → `main` 自动部署。政策这条链是：`content/policies/*.md`（frontmatter：title / owner / updated）→ `src/lib/policies.ts` 读取并校验（坏 slug、坏 owner、坏日期直接报错）→ `/policies` 列表与 `generateStaticParams` 预渲染的详情页。政策正文用 `react-markdown` 渲染，新增第 9 篇政策不需要改任何代码。
+- **并行怎么做的。** 每个工单一个 `git worktree`（`D:\AI\FDE\fde-projects\workbot-wb-12` 这样的独立目录），一条分支一套依赖，互不抢同一个 `pnpm dev` 端口，也不互相打断文件。工单之间没有共享文件，所以并行是安全的；`main` 有分支保护，只能走 PR + `check`，最坏是一个 worktree 整个删掉重来。
+- **卡点与解决。** 一是 `gray-matter` 会把不加引号的 `updated: 2026-06-30` 读成 `Date` 对象，zod 校验直接报「期望字符串」，改成先接 `Date` 再统一转 `YYYY-MM-DD`；二是 Next 16 开了 Cache Components 之后不允许页面写 `export const dynamic = "force-static"`，构建直接失败，删掉即可（只读文件的页面本来就是静态的）；三是 `pnpm-workspace.yaml` 加了 `site` 之后，根 `tsconfig.json` 和根 ESLint 都会顺带扫官网的代码，必须在根里排除 `site`，各应用管各自的 `check`；四是 Windows 上 `git worktree remove` 常因残留 `node_modules` 报 `Directory not empty`，手动删目录再 `git worktree prune` 即可，分支不受影响。
+- **吞吐。** 四张工单加官网分五次合并，每次 CI 约 25～35 秒；真正的瓶颈不是写代码，而是每个 PR 的「等检查 → 合并 → 拉最新」这一来一回。
