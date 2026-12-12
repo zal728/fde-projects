@@ -54,6 +54,12 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 - MCP：DSH 侧配置在用户目录 profile（token 不进仓库）；仓库根 `.mcp.json` 是对齐课程用的声明，DSH 不读它。
 - 请求数据目前是 globalThis 内存存储，重启即清零，Day 5 换数据库。别在这之前引入任何持久化。
 
+## 文件夹级规矩（Day 4）
+
+- 进 `src/app/api/` 干活前，先读该目录的 `AGENTS.md`，严格照做。
+- 进 `content/policies/` 干活前，先读该目录的 `AGENTS.md`，严格照做。
+- 这两份文件只管各自目录，别把它们的规矩套到别处；全局约定仍以本文件为准。
+
 ## 编码约定
 
 1. **默认使用 Server Component。** 它在服务端渲染完成后再返回，本身不向浏览器发送 JavaScript。只有需要状态、副作用或浏览器 API 时才在文件顶部加 `"use client"`。

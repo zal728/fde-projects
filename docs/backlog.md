@@ -18,12 +18,14 @@
 | WB-12 | 请求详情页 /requests/[id] | S | Backlog | - |
 | WB-13 | 请求状态流转（open → in_progress → done） | S | Backlog | - |
 | WB-14 | 列表按团队与状态筛选 | S | Backlog | - |
-| WB-15 | 列表关键词搜索 | S | Backlog | - |
+| WB-15 | 公司政策库（Markdown） | M | Backlog | - |
 | WB-16 | 编辑请求 | M | Backlog | - |
 | WB-17 | 取消请求（带确认） | S | Backlog | - |
 | WB-18 | 引入数据库与 requests 表 | M | Backlog | - |
 | WB-19 | 数据访问层从内存切换到数据库 | M | Backlog | - |
 | WB-20 | 种子数据脚本与数据层测试 | S | Backlog | - |
+| WB-21 | 列表关键词搜索 | S | Backlog | - |
+| WB-22 | 公开官网骨架 | M | Backlog | - |
 
 ## 验收标准
 
@@ -61,16 +63,24 @@
 - 相关测试与页头链接同步更新
 
 ### WB-12 请求详情页
-- /requests/[id] 展示全部字段与创建时间；不存在的 id 返回 404 页
+- /requests/[id] 展示全部字段与创建时间，team/priority/status 用 Badge
+- 不存在的 id 返回 404 页
+- 列表页每条标题链接到对应详情页
 
-### WB-13 状态流转
-- 详情页可把状态推进 open → in_progress → done（Server Action）；非法流转被拒绝并有测试
+### WB-13 请求状态流转
+- 详情页对"除当前状态外的每个状态"各有一个按钮，点击走 Server Action 更新，成功后调 refresh()（next/cache）页面立即显示新状态
+- 状态值先过 requestStatusSchema 校验；非法状态值、不存在的 id 都被拒绝，有测试
 
-### WB-14 列表筛选
-- /requests 支持按 team、status 筛选（searchParams），筛选为空时显示空态
+### WB-14 列表按团队与状态筛选
+- /requests?team=&status= 生效；筛选 UI 是链接，筛过的列表有自己的网址，可直接分享
+- 查询参数用 schema 解析，未知值忽略（?team=legal 显示全量列表而不是报错），有测试
+- 筛选后无结果时显示空态
 
-### WB-15 关键词搜索
-- 列表支持 q 参数对 title/details 不区分大小写搜索，可与筛选叠加
+### WB-15 公司政策库（Markdown）
+- content/policies/ 下 8 篇政策，一政策一文件，frontmatter 含 title/owner/updated
+- src/lib/policies.ts 统一读取并校验；非 slug 路径（如 ../package）在读文件之前就被拒绝，有测试
+- /policies 列出全部政策，/policies/[slug] 渲染正文；generateStaticParams 预渲染全部政策页
+- 按 content/policies/AGENTS.md 的规矩新增第 9 篇政策，不改任何代码就能过 pnpm test
 
 ### WB-16 编辑请求
 - /requests/[id]/edit 复用表单组件与 schema，保存后回详情页；校验失败不丢输入
@@ -86,3 +96,11 @@
 
 ### WB-20 种子与测试
 - 一条命令灌入演示数据；数据层测试覆盖增查改与非法输入
+
+### WB-21 列表关键词搜索
+- 列表支持 q 参数对 title/details 不区分大小写搜索，可与筛选叠加
+
+### WB-22 公开官网骨架
+- site/ 作为同仓库第二个 Next.js 应用，name 为 workbot-site，dev 端口 3001
+- 根 pnpm check 两个应用全绿；落地页一句话产品定位 + 三个能力块
+- site/AGENTS.md 写清它是什么、不是什么
