@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
     "build": "next build",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",
     "verify:deploy": "node scripts/check-deployed.mjs",
     "prepare": "node scripts/setup-hooks.mjs"
   },

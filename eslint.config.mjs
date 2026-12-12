@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 官网是独立应用，自己有自己的 eslint.config.mjs，由 site 的 check 管
+    "site/**",
   ]),
 ]);
 
