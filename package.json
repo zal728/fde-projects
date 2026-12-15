@@ -7,7 +7,7 @@
     "start": "next start",
     "lint": "eslint --max-warnings 0 && prettier --check .",
     "test": "vitest run",
-    "seed": "node --import tsx scripts/seed.ts",
+    "seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "build": "next build",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",

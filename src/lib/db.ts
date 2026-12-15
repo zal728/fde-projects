@@ -26,7 +26,8 @@ async function connect(): Promise<Connection> {
   const url = databaseUrl();
 
   if (url?.startsWith("postgres://")) {
-    const sql = postgres(url);
+    // onnotice 关掉：建表的 "already exists, skipping" 是预期内的，不该刷进日志。
+    const sql = postgres(url, { onnotice: () => {} });
     return {
       async query<T>(text: string, params: unknown[]): Promise<T[]> {
         const rows = await sql.unsafe<Row[]>(text, params as never);
