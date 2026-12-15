@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { query } from "@/lib/db";
 import type { Request as WorkbotRequest } from "@/lib/requests";
 
 import { GET, POST } from "./route";
@@ -8,10 +9,6 @@ import {
   requestsErrorResponseSchema,
   requestsListResponseSchema,
 } from "./types";
-
-const globalForRequests = globalThis as unknown as {
-  workbotRequests?: WorkbotRequest[];
-};
 
 const url = "http://localhost/api/requests";
 
@@ -23,8 +20,8 @@ function post(body: unknown): Request {
   });
 }
 
-beforeEach(() => {
-  globalForRequests.workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("GET /api/requests", () => {

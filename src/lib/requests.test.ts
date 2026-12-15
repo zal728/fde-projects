@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { query } from "./db";
 import {
   countRequestsByStatus,
   createRequest,
@@ -8,15 +9,14 @@ import {
   requestInputSchema,
   statusTransitions,
   updateRequestStatus,
-  type Request,
 } from "./requests";
 
-const globalForRequests = globalThis as unknown as {
-  workbotRequests?: Request[];
+const globalForDb = globalThis as unknown as {
+  workbotDbConnection?: unknown;
 };
 
-beforeEach(() => {
-  globalForRequests.workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("requestInputSchema", () => {
@@ -98,6 +98,23 @@ describe("createRequest", () => {
     }
     expect(await listRequests()).toHaveLength(0);
   });
+
+  it("一次校验失败会返回所有出错字段的字段错误", async () => {
+    const result = await createRequest({
+      title: "",
+      details: 42,
+      team: "marketing",
+      priority: "urgent",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.title).toBeDefined();
+      expect(result.errors.details).toBeDefined();
+      expect(result.errors.team).toBeDefined();
+      expect(result.errors.priority).toBeDefined();
+    }
+    expect(await listRequests()).toHaveLength(0);
+  });
 });
 
 describe("listRequests", () => {
@@ -112,14 +129,14 @@ describe("listRequests", () => {
     }
   });
 
-  it("列表挂 globalThis：重新加载模块后仍是同一份数据", async () => {
+  it("database connection 挂 globalThis：重新加载模块后仍是同一份数据", async () => {
     await createRequest({ title: "shared", team: "support" });
     vi.resetModules();
     const fresh = await import("./requests");
     const list = await fresh.listRequests();
     expect(list).toHaveLength(1);
     expect(list[0].title).toBe("shared");
-    expect(globalForRequests.workbotRequests).toHaveLength(1);
+    expect(globalForDb.workbotDbConnection).toBeDefined();
   });
 });
 
@@ -159,6 +176,12 @@ describe("getRequestById", () => {
     expect(found?.title).toBe("Badge printer");
     expect(await getRequestById("no-such-id")).toBeNull();
   });
+
+  it("非法 UUID 在查询前就返回 null", async () => {
+    expect(await getRequestById("no-such-id")).toBeNull();
+    expect(await getRequestById("")).toBeNull();
+    expect(await getRequestById("not-a-uuid")).toBeNull();
+  });
 });
 
 describe("updateRequestStatus", () => {
@@ -191,6 +214,13 @@ describe("updateRequestStatus", () => {
       error: "not_found",
     });
   });
+
+  it("非法 UUID 的 id 也返回 not_found", async () => {
+    expect(await updateRequestStatus("not-a-uuid", "done")).toEqual({
+      success: false,
+      error: "not_found",
+    });
+  });
 });
 
 describe("statusTransitions", () => {
@@ -218,5 +248,40 @@ describe("listRequests 过滤", () => {
 
     const both = await listRequests({ team: "finance", status: "done" });
     expect(both).toHaveLength(0);
+  });
+
+  it("按 team 过滤", async () => {
+    await createRequest({ title: "ops one", team: "operations" });
+    await createRequest({ title: "fin one", team: "finance" });
+    await createRequest({ title: "ops two", team: "operations" });
+
+    const ops = await listRequests({ team: "operations" });
+    expect(ops.map((r) => r.title)).toEqual(["ops two", "ops one"]);
+  });
+
+  it("按 status 过滤", async () => {
+    const first = await createRequest({ title: "open one", team: "support" });
+    const second = await createRequest({ title: "done one", team: "support" });
+    expect(first.success && second.success).toBe(true);
+    if (!second.success) return;
+    await updateRequestStatus(second.request.id, "done");
+
+    const done = await listRequests({ status: "done" });
+    expect(done.map((r) => r.title)).toEqual(["done one"]);
+  });
+
+  it("team 与 status 同时过滤", async () => {
+    const first = await createRequest({
+      title: "ops done",
+      team: "operations",
+    });
+    const second = await createRequest({ title: "fin done", team: "finance" });
+    expect(first.success && second.success).toBe(true);
+    if (!first.success || !second.success) return;
+    await updateRequestStatus(first.request.id, "done");
+    await updateRequestStatus(second.request.id, "done");
+
+    const both = await listRequests({ team: "finance", status: "done" });
+    expect(both.map((r) => r.title)).toEqual(["fin done"]);
   });
 });

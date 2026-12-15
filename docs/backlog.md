@@ -15,17 +15,20 @@
 | WB-9 | 管理后台外壳 /admin 布局 | S | Done | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
 | WB-10 | 后台总览页（状态计数 + 最新请求） | S | Done | [Figma：Admin](https://www.figma.com/design/y39DLqmpyCubozlEv2pIRv/workbot?node-id=4-70) |
 | WB-11 | 设置页迁入 /admin/settings | S | Done | - |
-| WB-12 | 请求详情页 /requests/[id] | S | Backlog | - |
-| WB-13 | 请求状态流转（open → in_progress → done） | S | Backlog | - |
-| WB-14 | 列表按团队与状态筛选 | S | Backlog | - |
-| WB-15 | 公司政策库（Markdown） | M | Backlog | - |
+| WB-12 | 请求详情页 /requests/[id] | S | Done | - |
+| WB-13 | 请求状态流转（open → in_progress → done） | S | Done | - |
+| WB-14 | 列表按团队与状态筛选 | S | Done | - |
+| WB-15 | 公司政策库（Markdown） | M | Done | - |
 | WB-16 | 编辑请求 | M | Backlog | - |
 | WB-17 | 取消请求（带确认） | S | Backlog | - |
 | WB-18 | 引入数据库与 requests 表 | M | Backlog | - |
 | WB-19 | 数据访问层从内存切换到数据库 | M | Backlog | - |
 | WB-20 | 种子数据脚本与数据层测试 | S | Backlog | - |
 | WB-21 | 列表关键词搜索 | S | Backlog | - |
-| WB-22 | 公开官网骨架 | M | Backlog | - |
+| WB-22 | 公开官网骨架 | M | Done | - |
+| WB-23 | 数据库 MCP 服务器 | M | Backlog | - |
+| WB-24 | 漏斗埋点（PostHog） | M | Backlog | - |
+| WB-25 | PostHog MCP 服务器 | M | Backlog | - |
 
 ## 验收标准
 
@@ -88,14 +91,20 @@
 ### WB-17 取消请求
 - 详情页可取消请求（status → cancelled 或软删，实现时定），需二次确认；有测试
 
-### WB-18 数据库与表结构
-- 引入数据库（Day 5 定选型）与 requests 表迁移；schema 与 Zod 模型字段一致
+### WB-18 引入数据库与 requests 表
+- 引入 postgres 与 @electric-sql/pglite；src/lib/db.ts 只导出 query(text, params)：postgres:// 走 postgres.js，memory:// 走内存 PGlite，无 URL 走 .data/pg 文件 PGlite；连接挂 globalThis
+- src/lib/schema.ts 是幂等建表语句列表，启动即跑；只追加不修改旧语句；requests 表字段与 Zod 模型一致（id uuid 默认 gen_random_uuid()、title、details、team、priority 默认 normal、status 默认 open、created_at timestamptz 默认 now()）
+- next.config.ts 的 serverExternalPackages 加 "@electric-sql/pglite" 和 "postgres"；.gitignore 加 /.data/
 
-### WB-19 数据层切库
-- createRequest/listRequests 等改为读写数据库，接口签名不变，上层页面零改动；测试全绿
+### WB-19 数据访问层从内存切换到数据库
+- schema/常量/标签拆到 src/lib/request-model.ts（不含任何数据库代码，Client Component 可 import）；SQL 查询留在 src/lib/requests.ts
+- createRequest/listRequests/getRequestById/updateRequestStatus 签名不变全改 SQL，每行过 requestSchema；非 UUID 的 id 在查询前就按 not_found 拒绝
+- /api/health 跑 select 1，库不通返回 503；新增 src/app/error.tsx 错误边界
+- 上层页面零改动；pnpm test 在 memory:// 数据库上全绿
 
-### WB-20 种子与测试
-- 一条命令灌入演示数据；数据层测试覆盖增查改与非法输入
+### WB-20 种子数据脚本与数据层测试
+- pnpm seed 一条命令灌入演示数据（走 createRequest 校验，重复跑不报错）
+- 数据层测试覆盖增查改、非法输入、team/status 过滤；health 测试断言报告形状
 
 ### WB-21 列表关键词搜索
 - 列表支持 q 参数对 title/details 不区分大小写搜索，可与筛选叠加
@@ -104,3 +113,21 @@
 - site/ 作为同仓库第二个 Next.js 应用，name 为 workbot-site，dev 端口 3001
 - 根 pnpm check 两个应用全绿；落地页一句话产品定位 + 三个能力块
 - site/AGENTS.md 写清它是什么、不是什么
+
+### WB-23 数据库 MCP 服务器
+- src/mcp/database.ts 导出 databaseServer(query)：query（单条只读 SQL，最多 100 行）、schema（表/列/类型/约束）、describe-table（列 + 行数 + 5 行样例，表名先对真实表清单校验）+ db://tables 资源
+- 只读在连接层强制（default_transaction_read_only），不靠提示词；工具报错以 isError: true 的结果返回，让模型能读了重试
+- InMemoryTransport 进程内测试覆盖每个工具；mcp/database.ts 入口没有 postgres:// URL 就拒绝启动
+- .mcp.json 与 DSH 配置接通；DSH 能调用 query 工具答出按团队统计的请求数
+
+### WB-24 漏斗埋点（PostHog）
+- src/proxy.ts 给每个访客发 httpOnly 的 visitor cookie（crypto.randomUUID()），matcher 跳过 /api、/_next、favicon
+- src/lib/analytics.tsx：track(event, properties) 在 after() 里上报 PostHog，无 POSTHOG_KEY 静默跳过；Track 组件在 Suspense 边界内发表单浏览事件
+- 四事件 snake_case：request_form_viewed / request_submitted / request_viewed / request_status_changed；属性带 requestId、team 等记录标识，不带任何个人信息
+- 本地走一遍漏斗，PostHog activity 里四事件齐，后三个带 requestId
+
+### WB-25 PostHog MCP 服务器
+- src/mcp/posthog.ts 导出 posthogServer(api)：get-events（按名称/访客/时间窗过滤）、get-event-definitions（事件名 + 最后出现时间）、check-event-fired（一句话回答最近 N 分钟有没有触发）；返回前剥掉 $ 开头的 PostHog 自带属性
+- fetch 作为参数注入，测试用假 fetch 断言拼出的 URL 和返回形状，不联网
+- mcp/posthog.ts 入口走 stdio，读 POSTHOG_PROJECT_ID / POSTHOG_PERSONAL_KEY；.mcp.json 与 DSH 配置接通
+- 闭环验证：走漏斗 → DSH 查最近 10 分钟事件 → 找缺口 → 补埋点 → 再走再查，第二轮能看到新增事件

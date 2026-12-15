@@ -1,50 +1,37 @@
 import { io } from "next/cache";
 import { z } from "zod";
 
-/**
- * 请求的输入 schema：表单、API 与类型推导共用这一份，不许另抄。
- * title 必填且 trim 后 1–120 字符；details 可空默认 ""；
- * team / priority 为枚举，priority 默认 normal。
- */
-export const requestInputSchema = z.object({
-  title: z.string().trim().min(1).max(120),
-  details: z.string().trim().default(""),
-  team: z.enum(["operations", "finance", "support"]),
-  priority: z.enum(["low", "normal", "high"]).default("normal"),
-});
+import { query } from "./db";
+import {
+  requestInputSchema,
+  requestSchema,
+  requestStatusSchema,
+  type CreateRequestResult,
+  type Request,
+  type RequestStatus,
+  type UpdateStatusResult,
+} from "./request-model";
 
-export type RequestInput = z.infer<typeof requestInputSchema>;
+// 原有 import 路径保持不变：页面与路由继续从 "@/lib/requests" 取类型和常量。
+export * from "./request-model";
 
-export const requestStatusSchema = z.enum(["open", "in_progress", "done"]);
-export type RequestStatus = z.infer<typeof requestStatusSchema>;
-
-/** 入库后的完整请求：输入字段 + id / createdAt / status。 */
-export const requestSchema = requestInputSchema.extend({
-  id: z.string(),
-  createdAt: z.string(),
-  status: requestStatusSchema,
-});
-
-export type Request = z.infer<typeof requestSchema>;
-
-export type FieldErrors = { [key: string]: string[] | undefined };
-
-export type CreateRequestResult =
-  { success: true; request: Request } | { success: false; errors: FieldErrors };
-
-/**
- * 内存列表挂在 globalThis 上：Next 每个路由单独打包，模块级数组会变成
- * 一路由一份；globalThis 才是同进程内所有路由共享的那一份。
- */
-const globalForRequests = globalThis as unknown as {
-  workbotRequests?: Request[];
+type RequestRow = Omit<Request, "createdAt"> & {
+  createdAt: string | Date;
 };
 
-function store(): Request[] {
-  return (globalForRequests.workbotRequests ??= []);
+const selectColumns = `id, title, details, team, priority, status, created_at as "createdAt"`;
+
+function toRequest(row: RequestRow): Request {
+  return requestSchema.parse({
+    ...row,
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : row.createdAt,
+  });
 }
 
-/** 校验失败返回字段错误且不入库；成功生成 id / createdAt，status 默认 open。 */
+/** 校验失败返回字段错误且不入库；成功插入数据库，status 默认 open。 */
 export async function createRequest(
   input: unknown,
 ): Promise<CreateRequestResult> {
@@ -53,49 +40,62 @@ export async function createRequest(
     return { success: false, errors: z.flattenError(parsed.error).fieldErrors };
   }
   await io();
-  const request: Request = {
-    ...parsed.data,
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
-    status: "open",
-  };
-  store().push(request);
-  return { success: true, request };
+  const rows = await query<RequestRow>(
+    `insert into requests (title, details, team, priority, status)
+     values ($1, $2, $3, $4, 'open')
+     returning ${selectColumns}`,
+    [
+      parsed.data.title,
+      parsed.data.details,
+      parsed.data.team,
+      parsed.data.priority,
+    ],
+  );
+  return { success: true, request: toRequest(rows[0]) };
 }
 
-/** newest 在前。io() 标记请求期读取，避免列表被构建期冻结。可选按 team / status 过滤。 */
+/** newest 在前。team / status 过滤下推到 SQL where。io() 标记请求期读取。 */
 export async function listRequests(filters?: {
   team?: Request["team"];
   status?: RequestStatus;
 }): Promise<Request[]> {
   await io();
-  const all = [...store()].reverse();
-  if (!filters) return all;
-  return all.filter(
-    (request) =>
-      (filters.team === undefined || request.team === filters.team) &&
-      (filters.status === undefined || request.status === filters.status),
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (filters?.team !== undefined) {
+    params.push(filters.team);
+    conditions.push(`team = $${params.length}`);
+  }
+  if (filters?.status !== undefined) {
+    params.push(filters.status);
+    conditions.push(`status = $${params.length}`);
+  }
+  const where =
+    conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
+  const rows = await query<RequestRow>(
+    // created_at 精度可能只到毫秒；同一毫秒内的插入用物理行顺序兜底。
+    `select ${selectColumns} from requests ${where} order by created_at desc, ctid desc`,
+    params,
   );
+  return rows.map(toRequest);
 }
 
-/** 按 id 取单条；找不到返回 null。io() 标记请求期读取。 */
+/** 按 id 取单条；非法 UUID 或找不到都返回 null。io() 标记请求期读取。 */
 export async function getRequestById(id: string): Promise<Request | null> {
+  if (!z.uuid().safeParse(id).success) {
+    return null;
+  }
   await io();
-  return store().find((request) => request.id === id) ?? null;
+  const rows = await query<RequestRow>(
+    `select ${selectColumns} from requests where id = $1`,
+    [id],
+  );
+  return rows.length > 0 ? toRequest(rows[0]) : null;
 }
-
-/** 详情页要显示哪些按钮：除当前状态以外的所有状态。 */
-export function statusTransitions(current: RequestStatus): RequestStatus[] {
-  return requestStatusSchema.options.filter((status) => status !== current);
-}
-
-export type UpdateStatusResult =
-  | { success: true; request: Request }
-  | { success: false; error: "invalid_status" | "not_found" };
 
 /**
  * 改状态：先过 requestStatusSchema，非法状态值直接拒绝；
- * 再找那条请求，找不到返回 not_found。原位替换，保持列表顺序不变。
+ * 再校验 id，非法 UUID 或找不到都返回 not_found。
  */
 export async function updateRequestStatus(
   id: string,
@@ -105,28 +105,16 @@ export async function updateRequestStatus(
   if (!parsed.success) {
     return { success: false, error: "invalid_status" };
   }
-  await io();
-  const list = store();
-  const index = list.findIndex((request) => request.id === id);
-  if (index === -1) {
+  if (!z.uuid().safeParse(id).success) {
     return { success: false, error: "not_found" };
   }
-  const updated: Request = { ...list[index], status: parsed.data };
-  list[index] = updated;
-  return { success: true, request: updated };
-}
-
-/** 按 status 计数（后台总览的三张卡片用）。 */
-export function countRequestsByStatus(
-  requests: Request[],
-): Record<RequestStatus, number> {
-  const counts: Record<RequestStatus, number> = {
-    open: 0,
-    in_progress: 0,
-    done: 0,
-  };
-  for (const request of requests) {
-    counts[request.status] += 1;
+  await io();
+  const rows = await query<RequestRow>(
+    `update requests set status = $1 where id = $2 returning ${selectColumns}`,
+    [parsed.data, id],
+  );
+  if (rows.length === 0) {
+    return { success: false, error: "not_found" };
   }
-  return counts;
+  return { success: true, request: toRequest(rows[0]) };
 }

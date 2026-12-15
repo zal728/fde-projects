@@ -1,14 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { listRequests, type Request } from "@/lib/requests";
+import { query } from "@/lib/db";
+import { listRequests } from "@/lib/requests";
 
 import { submitRequest, type RequestFormState } from "./actions";
 
 const initialRequestFormState: RequestFormState = { errors: {} };
-
-const globalForRequests = globalThis as unknown as {
-  workbotRequests?: Request[];
-};
 
 function form(entries: Record<string, string>): FormData {
   const formData = new FormData();
@@ -18,8 +15,8 @@ function form(entries: Record<string, string>): FormData {
   return formData;
 }
 
-beforeEach(() => {
-  globalForRequests.workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("submitRequest", () => {

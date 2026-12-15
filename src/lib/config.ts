@@ -16,3 +16,11 @@ const env = process.env.APP_ENV || "local";
 const commit = process.env.APP_COMMIT || "local";
 
 export const config: AppConfig = { env, commit };
+
+/**
+ * 数据库连接地址。必须在调用时读取，不能在模块顶层缓存：
+ * 测试的 setup 会在模块加载前设置 memory://，构建/运行平台也可能在启动后注入。
+ */
+export function databaseUrl(): string | undefined {
+  return process.env.DATABASE_URL;
+}
