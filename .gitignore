@@ -47,3 +47,6 @@ next-env.d.ts
 /site/node_modules
 /site/.next/
 /site/out/
+
+# PGlite 嵌入库的文件目录（Day 5）
+/.data/
