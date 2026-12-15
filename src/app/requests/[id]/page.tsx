@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { track } from "@/lib/analytics";
 import { getRequestById, type Request } from "@/lib/requests";
 
 import { StatusActions } from "./status-actions";
@@ -60,6 +61,11 @@ async function RequestDetail({ params }: { params: Promise<{ id: string }> }) {
   if (request === null) {
     notFound();
   }
+  await track("request_viewed", {
+    requestId: request.id,
+    team: request.team,
+    status: request.status,
+  });
   return <RequestBody request={request} />;
 }
 

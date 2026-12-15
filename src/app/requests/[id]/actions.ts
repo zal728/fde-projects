@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 
+import { track } from "@/lib/analytics";
 import { updateRequestStatus, type RequestStatus } from "@/lib/requests";
 
 /**
@@ -12,6 +13,13 @@ export async function setStatus(
   id: string,
   status: RequestStatus,
 ): Promise<void> {
-  await updateRequestStatus(id, status);
+  const result = await updateRequestStatus(id, status);
+  if (result.success) {
+    await track("request_status_changed", {
+      requestId: result.request.id,
+      team: result.request.team,
+      status: result.request.status,
+    });
+  }
   refresh();
 }

@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { track } from "@/lib/analytics";
 import {
   createRequest,
   requestInputSchema,
@@ -28,5 +29,10 @@ export async function submitRequest(
   if (!created.success) {
     return { errors: created.errors };
   }
+  await track("request_submitted", {
+    requestId: created.request.id,
+    team: created.request.team,
+    priority: created.request.priority,
+  });
   redirect("/requests");
 }
