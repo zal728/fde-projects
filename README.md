@@ -86,8 +86,16 @@ src/
 │   ├── request-filters.tsx     团队/状态筛选（纯链接，筛过的列表有自己的网址）
 │   ├── status-actions.tsx      详情页的状态按钮，共用一个 form
 │   └── requests-table.tsx      请求表格，列表页与后台总览共用
+├── mcp/                      两个自建只读 MCP 服务器的实现与测试
+│   ├── database.ts / posthog.ts   服务器工厂（注入 query / fetch，便于进程内测试）
+│   └── *.test.ts                   假连接、假 fetch，不联网
+├── proxy.ts                  给每个访客发 httpOnly 的 visitor cookie
 └── lib/
     ├── config.ts               唯一读取环境变量的模块
+    ├── db.ts                   唯一的 query(text, params)：postgres.js / 内存 PGlite / 文件 PGlite
+    ├── schema.ts               幂等建表语句，启动即跑
+    ├── request-model.ts        schema 与常量（不含数据库代码，客户端可 import）
+    ├── analytics.tsx           track() 与 Track 组件，走 after() 上报 PostHog
     ├── requests.ts             请求的 Zod schema、存储、增删查与状态流转
     ├── filters.ts              列表筛选参数的 schema 与链接拼装
     ├── policies.ts             政策文件的读取与 frontmatter 校验
@@ -98,7 +106,7 @@ site/                         公开官网：第二个 Next 应用，3001 端口
 .dsh/
 ├── skills/                 可复用的工作流程（component / api-route / pre-deploy / pr-review）
 └── reviewers/              Bug、性能、安全三份审查岗位说明
-docs/backlog.md             20 张工单与验收标准（与 Linear 同步）
+docs/backlog.md             25 张工单与验收标准（与 Linear 同步）
 scripts/check-env.mjs       对比 .env.example 与当前环境变量
 .githooks/pre-commit        提交前对暂存文件跑 Prettier
 ```
@@ -119,6 +127,8 @@ scripts/check-env.mjs       对比 .env.example 与当前环境变量
 `APP_ENV` 只认平台显式注入的 `VERCEL_ENV` 或 `APP_ENV`。不用 `NODE_ENV` 推断——`next build` 在本地也会把它设成 `production`，据此判断会把本地构建误标成生产环境。
 
 环境变量自检脚本 `node scripts/check-env.mjs` 只看 `.env.example` 里声明的必填项；上面两个由构建期生成，不写进 `.env.example`。
+
+Day 5 之后另有四个运行时变量，全部从 `src/lib/config.ts` 取，缺了就降级而不是崩：`DATABASE_URL`（不配则落文件 PGlite）、`POSTHOG_KEY` 与 `POSTHOG_PROJECT_ID`（不配则静默跳过上报）、`POSTHOG_PERSONAL_KEY`（只给 posthog MCP 用，权限只需 `query:read` 与 `event_definition:read`）。本机写在 `.env.local`，线上走平台环境变量。
 
 ## 质量保障
 
@@ -218,3 +228,10 @@ Day 1 的验收依赖一个能打开的生产地址，而 Vercel 在本地网络
 - **并行怎么做的。** 每个工单一个 `git worktree`（`D:\AI\FDE\fde-projects\workbot-wb-12` 这样的独立目录），一条分支一套依赖，互不抢同一个 `pnpm dev` 端口，也不互相打断文件。工单之间没有共享文件，所以并行是安全的；`main` 有分支保护，只能走 PR + `check`，最坏是一个 worktree 整个删掉重来。
 - **卡点与解决。** 一是 `gray-matter` 会把不加引号的 `updated: 2026-06-30` 读成 `Date` 对象，zod 校验直接报「期望字符串」，改成先接 `Date` 再统一转 `YYYY-MM-DD`；二是 Next 16 开了 Cache Components 之后不允许页面写 `export const dynamic = "force-static"`，构建直接失败，删掉即可（只读文件的页面本来就是静态的）；三是 `pnpm-workspace.yaml` 加了 `site` 之后，根 `tsconfig.json` 和根 ESLint 都会顺带扫官网的代码，必须在根里排除 `site`，各应用管各自的 `check`；四是 Windows 上 `git worktree remove` 常因残留 `node_modules` 报 `Directory not empty`，手动删目录再 `git worktree prune` 即可，分支不受影响。
 - **吞吐。** 这批工单 13:37 开工，13:57 第四个 PR 合并，4 个功能 20 分钟，合 **5 分钟/功能**（合并、等 CI 全算在内）；官网单干 13:48 开工、13:58 合并，**10 分钟/功能**。最慢的一步不是写代码，是每个 PR 的「等 CI（25～35 秒）→ 合并 → 拉最新」这一来一回，五轮串起来三分钟打底。并行不一定更快，但这次数据说明：真瓶颈在门禁的往返，不在手上的活。
+
+### Day 5 —— 数据库、两个只读 MCP、漏斗闭环
+
+- **新增能力。** 请求数据从 `globalThis` 内存搬到 Postgres：`src/lib/db.ts` 只导出 `query(text, params)`，`postgres://` 走 postgres.js，`memory://` 走进程内 PGlite，两个都没配才落文件 PGlite，测试与生产共用一条数据通路。两个自建只读 MCP 服务器：`database`（`query` / `schema` / `describe-table` + `db://tables` 资源，只读在连接层用 `default_transaction_read_only` 强制）与 `posthog`（`get-events` / `get-event-definitions` / `check-event-fired`）。埋点侧加了 `src/proxy.ts` 发 visitor cookie、`src/lib/analytics.tsx` 的 `track()` 走 `after()`，四个漏斗事件：`request_form_viewed` / `request_submitted` / `request_viewed` / `request_status_changed`。
+- **数据流向。** 浏览器动作 → Server Action / 页面渲染 → `track()` 上报 `us.i.posthog.com/i/v0/e/` → PostHog 存事件 → DSH 内的 posthog MCP 用 Personal API Key 读回 `/api/projects/<id>/events/` 与 `event_definitions` → 模型回答「最近 N 分钟漏斗走到哪一步」。数据库这条同理：模型 → database MCP → 只读事务里的 `select`，DELETE 直接被连接层拒绝。
+- **闭环怎么验的。** 本地走一遍「提交 → 详情 → Mark in progress」，再让 DSH 用 posthog MCP 报最近 10 分钟事件。第一轮发现窗口为空、但 `event_definitions` 的 `lastSeenAt` 已经是刚刚——不是工具坏了，是 PostHog 事件入库有几十秒延迟，而 `event_definitions` 的更新时间更快一步；等一会儿重查即齐。四步全在，后三步带 `requestId`，第一步 `request_form_viewed` 的 properties 是 `{}`（表单页还没创建请求，拿不到 id，属设计内行为）。
+- **卡点与解决。** 一是 seed 脚本不读 `.env.local`，静默落到文件 PGlite，导致「库里灌了数据但页面看不到」，改成显式加载 `.env.local`；二是 Windows 上 DSH 的 stdio MCP 必须套 `cmd /c`，且 `--env-file-if-exists=.env.local` 的 cwd 要指到 workbot；三是 DSH 重启时 `.credentials.yaml.lock` 里留着已死进程的 pid 会卡住启动，清掉锁文件再启；四是 `pnpm check` 在真 Postgres + 并发 PGlite 初始化下会让 health 测试偶发超 5s 超时，用 `VITEST_MAX_WORKERS=1` 跑绿，属既存脆弱点未改。
