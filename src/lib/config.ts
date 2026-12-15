@@ -20,9 +20,15 @@ export const config: AppConfig = { env, commit };
 /**
  * 数据库连接地址。必须在调用时读取，不能在模块顶层缓存：
  * 测试的 setup 会在模块加载前设置 memory://，构建/运行平台也可能在启动后注入。
+ *
+ * 没配 DATABASE_URL 时按环境决定兜底：本地落文件 PGlite（`.data/pg`，本地开发最方便）；
+ * 生产环境退回纯内存——托管平台的文件系统通常只读，文件 PGlite 建库会失败，
+ * /api/health 会一直报 503。内存模式重启即清零，但至少是诚实的、可用的降级。
  */
 export function databaseUrl(): string | undefined {
-  return process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL;
+  if (url) return url;
+  return env === "production" ? "memory://" : undefined;
 }
 
 /**
