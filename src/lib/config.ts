@@ -24,3 +24,11 @@ export const config: AppConfig = { env, commit };
 export function databaseUrl(): string | undefined {
   return process.env.DATABASE_URL;
 }
+
+/**
+ * PostHog 项目 API key。可选项：未配置时埋点静默跳过。
+ * 与其他运行时变量一样在调用时读取，便于测试注入。
+ */
+export function posthogKey(): string | undefined {
+  return process.env.POSTHOG_KEY;
+}
