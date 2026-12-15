@@ -72,6 +72,24 @@ const nextConfig: NextConfig = {
   partialPrefetching:
     cacheComponents && process.env.NEXT_PARTIAL_PREFETCHING !== "off",
   serverExternalPackages: ["@electric-sql/pglite", "postgres"],
+  /**
+   * 设置页的用途就是"现在跑的是哪次构建"，但它被预渲染成静态页，默认响应头是
+   * `Cache-Control: s-maxage=31536000`。IGA Pages 的 CDN 照这个把 HTML 缓存一年，
+   * 而且部署后不主动失效——结果新部署上线了，访问 /admin/settings 还是旧 commit。
+   * 这两页明确禁止缓存，其余页面保持默认。
+   */
+  async headers() {
+    return [
+      {
+        source: "/admin/settings",
+        headers: [{ key: "Cache-Control", value: "no-store, must-revalidate" }],
+      },
+      {
+        source: "/settings",
+        headers: [{ key: "Cache-Control", value: "no-store, must-revalidate" }],
+      },
+    ];
+  },
   env: {
     APP_COMMIT: resolveCommit(),
     APP_ENV: resolveEnv(),
