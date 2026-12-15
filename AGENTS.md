@@ -74,6 +74,12 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 - 进 `content/policies/` 干活前，先读该目录的 `AGENTS.md`，严格照做。
 - 这两份文件只管各自目录，别把它们的规矩套到别处；全局约定仍以本文件为准。
 
+## 部署注意（IGA Pages）
+
+- 预渲染的静态页默认响应头是 `Cache-Control: s-maxage=31536000`，IGA Pages 的 CDN 会照这个把 HTML 缓存一年，且**部署后不主动失效**。所以部署完访问同一个预览域名，可能拿到的还是上一版页面。`/admin/settings` 与旧地址 `/settings` 已在 `next.config.ts` 里显式设为 `no-store`；新增「必须显示当前状态」的页面时照此办理。
+- 改完配置后，CDN 上的旧条目不会自动消失，需要在平台控制台刷新一次缓存，或换新的预览链接。
+- 部署后自检：`pnpm verify:deploy "<含 iga_token 的完整预览链接>"`，它比对 `/api/health` 与设置页展示的 commit 是否等于本地 HEAD。预览链接有效期只有 3 小时。
+
 ## 编码约定
 
 1. **默认使用 Server Component。** 它在服务端渲染完成后再返回，本身不向浏览器发送 JavaScript。只有需要状态、副作用或浏览器 API 时才在文件顶部加 `"use client"`。
