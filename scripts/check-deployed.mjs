@@ -39,11 +39,20 @@ function mergeCookies(jar, setCookies) {
   return [...merged.values()];
 }
 
+// IGA Pages 的 CDN 会按预渲染页的 s-maxage 把 HTML 缓存很久，且部署后不主动失效：
+// 同一个预览域名下 /admin/settings 可能在部署后仍长期返回旧版页面（设置页已在
+// next.config.ts 里加了 no-store，但已经缓存下来的旧条目不会自己消失，控制台也
+// 刷不了预览域名）。跳转后的回源请求带一个随机查询参数，CDN 会当成新资源直接
+// 回源，拿到当前部署真正返回的内容。每次运行换一个值，避免又被缓存。
+const CACHE_BUSTER = `wb_verify=${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
 async function fetchText(url) {
   let jar = [];
   let current = url;
 
-  for (let hop = 0; hop < 5; hop += 1) {
+  let hop = 0;
+  while (hop < 5) {
+    hop += 1;
     const response = await fetch(current, {
       redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -54,7 +63,10 @@ async function fetchText(url) {
 
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
-      current = new URL(location, current).href;
+      const next = new URL(location, current);
+      // 只给已经被 307 剥掉查询串的回源请求加缓存破坏参数；第一跳的 iga_token 原样保留。
+      if (!next.search) next.search = CACHE_BUSTER;
+      current = next.href;
       continue;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
