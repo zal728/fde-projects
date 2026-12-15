@@ -8,7 +8,7 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 
 本仓库同时是 Plank AI FDE 课程（40 天）的唯一工程：每天在同一个项目上叠加一层能力，不设按天拆分的目录。项目本身就是交付物。
 
-当前进度：Day 4 完成——四张并行工单（WB-12 详情页、WB-13 状态流转、WB-14 列表筛选、WB-15 政策库）落地，文件夹级规矩（`src/app/api/`、`content/policies/`）生效，公开官网 `site/` 作为第二个 Next 应用接入。
+当前进度：Day 5 完成——请求数据从内存搬到 Postgres（`src/lib/db.ts` 的 `query()` 是唯一入口），两个自建只读 MCP 服务器（`database`、`posthog`）已在 DSH 里跑通，四事件漏斗埋点闭环验证过。
 
 ## 常用命令
 
@@ -36,6 +36,11 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 | `src/components/` | 业务组件（页头、页脚等） |
 | `src/lib/` | 可复用逻辑与数据访问 |
 | `src/lib/config.ts` | **唯一**读取 `process.env` 的模块 |
+| `src/lib/db.ts` | **唯一**碰数据库的模块，只导出 `query(text, params)` |
+| `src/lib/schema.ts` | 幂等建表语句，只追加不改旧语句，启动即跑 |
+| `src/lib/request-model.ts` | Zod schema 与常量，不含数据库代码（客户端组件可 import） |
+| `src/mcp/` | 两个自建只读 MCP 服务器的工厂与进程内测试（注入 query / fetch，不联网） |
+| `mcp/` | MCP 的 stdio 入口，缺环境变量就人话报错退出 |
 | `content/policies/` | 政策 Markdown。一政策一文件，文件名即 slug，规矩见该目录的 `AGENTS.md` |
 | `site/` | 公开官网，独立 Next.js 应用（`workbot-site`，3001 端口），有自己的配置和 check，根 check 会带上它 |
 
@@ -53,8 +58,15 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 ## 外部系统（Day 3）
 
 - 工单在 Linear（团队 WB），本地镜像 `docs/backlog.md`，两边编号一致。领活先读工单验收标准，提交信息带 `(WB-x)`，合并后把工单标 Done。
-- MCP：DSH 侧配置在用户目录 profile（token 不进仓库）；仓库根 `.mcp.json` 是对齐课程用的声明，DSH 不读它。
-- 请求数据目前是 globalThis 内存存储，重启即清零，Day 5 换数据库。别在这之前引入任何持久化。
+- MCP：DSH 侧配置在用户目录 profile（token 不进仓库）；仓库根 `.mcp.json` 是对齐课程用的声明，DSH 不读它。除 Linear / GitHub / Figma 外，Day 5 加了两个自建 stdio 服务器：`database`（只读 SQL，只读在连接层强制）与 `posthog`（查事件与事件定义）。Windows 上 stdio 命令必须套 `cmd /c`，cwd 指到仓库根。
+
+## 数据与埋点（Day 5）
+
+- 请求数据在 Postgres，`DATABASE_URL` 不配时自动退到进程内 PGlite（`memory://`）或文件 PGlite。**别再往 `globalThis` 上放业务数据。**
+- 表结构只通过 `src/lib/schema.ts` 追加，不改历史语句；改动后跑一遍 `pnpm seed` 确认幂等。
+- 环境变量四个：`DATABASE_URL`、`POSTHOG_KEY`、`POSTHOG_PROJECT_ID`、`POSTHOG_PERSONAL_KEY`（最后一个只给 posthog MCP）。本地写在 `.env.local`，脚本与 MCP 入口都要显式加载它，别指望 shell 里有。
+- 埋点只在 `src/lib/analytics.tsx` 的 `track()` 一处上报，走 `after()`，没 `POSTHOG_KEY` 就静默跳过。四个事件名固定：`request_form_viewed` / `request_submitted` / `request_viewed` / `request_status_changed`；属性只放 `requestId`、`team`、`priority`、`status` 这类记录标识，**不放任何个人信息**。
+- PostHog 事件入库有几十秒延迟，`event_definitions` 的 `lastSeenAt` 比 `/events/` 列表快一步。查不到最新事件时先等一会儿再查，不要急着改 `get-events` 的时间算法。
 
 ## 文件夹级规矩（Day 4）
 
@@ -90,12 +102,20 @@ gh pr merge <号> --merge
 
 ## 环境变量
 
-业务代码只读两个名字，且只从 `src/lib/config.ts` 取：
+业务代码所有环境变量都只从 `src/lib/config.ts` 取。
+
+构建期常量两个（`next.config.ts` 算好后内联，运行时不可变）：
 
 - `APP_ENV`：运行环境（`production` / `preview` / `local`）
 - `APP_COMMIT`：对外展示的 commit 标识，取前 7 位
 
-两者都不是手写进 `.env` 的：`next.config.ts` 在构建期算好后通过 `env` 字段内联进产物，所以它们在运行时是常量。改这套逻辑只改 `next.config.ts`，不要在页面里另起一套读法。
+运行时变量四个（缺了就降级，不抛错）：
+
+- `DATABASE_URL`：不配则退到 PGlite
+- `POSTHOG_KEY`、`POSTHOG_PROJECT_ID`：不配则静默跳过上报
+- `POSTHOG_PERSONAL_KEY`：只给 posthog MCP 读事件用，权限只需 `query:read` 与 `event_definition:read`
+
+前两个不是手写进 `.env` 的：`next.config.ts` 在构建期算好后通过 `env` 字段内联进产物。改这套逻辑只改 `next.config.ts`，不要在页面里另起一套读法。
 
 `APP_COMMIT` 解析顺序：`VERCEL_GIT_COMMIT_SHA` → `GITHUB_SHA` → `CI_COMMIT_SHA` → `COMMIT_SHA` → `git rev-parse HEAD` → 读 `.git/HEAD` → `local`。每一级失败都继续往下退，禁止写成会抛错的形式。
 

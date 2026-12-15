@@ -21,14 +21,14 @@
 | WB-15 | 公司政策库（Markdown） | M | Done | - |
 | WB-16 | 编辑请求 | M | Backlog | - |
 | WB-17 | 取消请求（带确认） | S | Backlog | - |
-| WB-18 | 引入数据库与 requests 表 | M | Backlog | - |
-| WB-19 | 数据访问层从内存切换到数据库 | M | Backlog | - |
-| WB-20 | 种子数据脚本与数据层测试 | S | Backlog | - |
+| WB-18 | 引入数据库与 requests 表 | M | Done | - |
+| WB-19 | 数据访问层从内存切换到数据库 | M | Done | - |
+| WB-20 | 种子数据脚本与数据层测试 | S | Done | - |
 | WB-21 | 列表关键词搜索 | S | Backlog | - |
 | WB-22 | 公开官网骨架 | M | Done | - |
-| WB-23 | 数据库 MCP 服务器 | M | Backlog | - |
-| WB-24 | 漏斗埋点（PostHog） | M | Backlog | - |
-| WB-25 | PostHog MCP 服务器 | M | Backlog | - |
+| WB-23 | 数据库 MCP 服务器 | M | Done | - |
+| WB-24 | 漏斗埋点（PostHog） | M | Done | - |
+| WB-25 | PostHog MCP 服务器 | M | Done | - |
 
 ## 验收标准
 
