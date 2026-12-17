@@ -68,6 +68,14 @@ WorkBot 是一个面向企业运营、财务与客服团队的 AI 助手：回�
 - 埋点只在 `src/lib/analytics.tsx` 的 `track()` 一处上报，走 `after()`，没 `POSTHOG_KEY` 就静默跳过。四个事件名固定：`request_form_viewed` / `request_submitted` / `request_viewed` / `request_status_changed`；属性只放 `requestId`、`team`、`priority`、`status` 这类记录标识，**不放任何个人信息**。
 - PostHog 事件入库有几十秒延迟，`event_definitions` 的 `lastSeenAt` 比 `/events/` 列表快一步。查不到最新事件时先等一会儿再查，不要急着改 `get-events` 的时间算法。
 
+## AI 对话核心（Day 6）
+
+- 终端聊天：`pnpm chat`。flags：`--provider`、`--model`、`--effort`、`--temperature`、`--max-tokens`；会话内命令 `/model`、`/system`、`/cost`、`/help`、`/exit`。
+- 适配层 `src/lib/providers.ts`（模型与价格表、流式、SDK 重试），会话与计费 `src/lib/session.ts`，系统提示词 `src/lib/system-prompt.ts`，CLI 只是薄壳 `src/cli/chat.ts`。
+- 价格只登记在 providers.ts 的模型表；未定价模型 `/cost` 只报名字、不猜价。`temperature` 仅对模型表 `acceptsTemperature: true` 的模型发送（DeepSeek 兼容端点支持；Claude 5.x / GPT-5.4 系改用 `effort`）。
+- `pnpm test` 离线、不打模型；`pnpm test:live` 打真实 API（花费极小），改了 provider 或系统提示词后跑。
+- 模型 key 只放 `.env.local`。DeepSeek 路线：`ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic` 且 `ANTHROPIC_API_KEY` 填 DeepSeek key；`OPENAI_API_KEY` 可选。
+
 ## 文件夹级规矩（Day 4）
 
 - 进 `src/app/api/` 干活前，先读该目录的 `AGENTS.md`，严格照做。
