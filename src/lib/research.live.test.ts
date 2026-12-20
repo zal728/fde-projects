@@ -33,6 +33,7 @@ describe.skipIf(!hasKey)("research chain live", () => {
     expect(steps).toContain("正在写答案");
     expect(result.sources[0]?.title).toContain("Customer refunds");
     expect(answer).toContain("200");
+    expect(answer).toContain("300");
     expect(answer).toMatch(/\[1\]/);
   });
 });

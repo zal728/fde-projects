@@ -85,6 +85,23 @@ describe("readPage content limits", () => {
     expect(text).not.toContain("color: red");
   });
 
+  it("extracts the HTML title as an explicit field", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          "<html><head><title>Example Domain</title></head><body><h1>Example Domain</h1></body></html>",
+          { headers: { "content-type": "text/html" } },
+        ),
+    );
+
+    const text = await readPage("https://example.com", {
+      fetch: fetchMock as unknown as typeof fetch,
+      lookup: publicLookup,
+    });
+
+    expect(text).toContain("Page title: Example Domain");
+  });
+
   it("stops reading after the 512 KB body cap", async () => {
     const stream = new ReadableStream({
       start(controller) {

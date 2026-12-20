@@ -241,7 +241,7 @@ export function calculateExpression(expression: string): string {
 export const calculatorTool = tool({
   name: "calculator",
   description:
-    "Use this for every exact numeric calculation, including percentages, arithmetic, powers, modulo, parentheses, and unit-free math expressions. Never do arithmetic mentally when this tool is available. Pass the complete expression in one string.",
+    'Use this for every exact numeric calculation, including percentages, arithmetic, powers, modulo, parentheses, and unit-free math expressions. Never do arithmetic mentally when this tool is available. expression must contain only numbers, operators, parentheses, and decimal points; do not include English words such as "of". The % operator is modulo, not percent: convert percentages to decimals first, so 18% of 2450 becomes 0.18 * 2450.',
   input: z.object({
     expression: z.string().trim().min(1, "expression is required"),
   }),

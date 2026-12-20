@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { calculateExpression, calculatorTool } from "./calculator";
 
 describe("calculator", () => {
+  it("tells the model how to encode percentages and natural language", () => {
+    expect(calculatorTool.description).toContain("0.18 * 2450");
+    expect(calculatorTool.description).toContain('"of"');
+  });
+
   it("respects operator precedence and parentheses", () => {
     expect(calculateExpression("2 + 3 * 4")).toBe("14");
     expect(calculateExpression("(2 + 3) * 4")).toBe("20");

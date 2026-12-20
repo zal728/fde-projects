@@ -305,7 +305,8 @@ async function extractSourceNotes(
 ): Promise<string[]> {
   return Promise.all(
     sources.map(async (source) => {
-      const system = `You extract only facts relevant to the user's question from one numbered source.
+      const system = `You extract facts relevant to the user's question from one numbered source.
+Also keep adjacent numeric limits, approval thresholds, refund windows, store-credit limits, and escalation exceptions that a support agent would need for the same workflow.
 Output concise bullet points. Every bullet must preserve the source citation [${source.id}].
 Do not add facts from outside this source. If the source has no relevant fact, output "- No relevant fact found [${source.id}]."`;
 
@@ -350,6 +351,7 @@ async function writeAnswer(
   const system = `You are WorkBot's research writer. Answer using ONLY the extracted notes.
 Rules:
 - Put a citation like [1] after every factual sentence or bullet.
+- Include adjacent approval limits from the notes when they belong to the same workflow, including store credit when present.
 - Do not invent numbers, deadlines, approvals, or policy coverage.
 - If the notes do not contain the answer, say plainly that the available policies do not cover it and tell the user which responsible team or lead to ask.
 - End with a "Sources" list using the provided source numbers and titles.

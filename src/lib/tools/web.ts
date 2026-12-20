@@ -194,7 +194,7 @@ export function htmlToText(html: string): string {
   let text = html;
 
   text = text.replace(
-    /<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi,
+    /<(script|style|noscript|template|title)\b[\s\S]*?<\/\1>/gi,
     "",
   );
   text = text.replace(/<br\s*\/?>/gi, "\n");
@@ -321,10 +321,21 @@ export async function readPage(
     }
 
     const { bytes, truncated: bodyTruncated } = await readLimitedBody(response);
-    let text = new TextDecoder("utf-8").decode(bytes);
+    const rawHtml = new TextDecoder("utf-8").decode(bytes);
+    let pageTitle: string | undefined;
+    let text = rawHtml;
 
-    if (/html/i.test(contentType) || /<!doctype html|<html[\s>]/i.test(text)) {
-      text = htmlToText(text);
+    if (
+      /html/i.test(contentType) ||
+      /<!doctype html|<html[\s>]/i.test(rawHtml)
+    ) {
+      const titleMatch = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      pageTitle = titleMatch
+        ? decodeHtmlEntities(titleMatch[1] ?? "")
+            .replace(/\s+/g, " ")
+            .trim()
+        : undefined;
+      text = htmlToText(rawHtml);
     }
 
     let suffix = "";
@@ -342,7 +353,8 @@ export async function readPage(
       );
     }
 
-    return `Source URL: ${url.toString()}\n\n${text}${suffix}`;
+    const titlePrefix = pageTitle ? `Page title: ${pageTitle}\n` : "";
+    return `Source URL: ${url.toString()}\n${titlePrefix}\n${text}${suffix}`;
   }
 
   throw new Error(
