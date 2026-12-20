@@ -10,6 +10,8 @@ import {
   type Effort,
   type ProviderName,
 } from "../lib/providers";
+import { createToolRegistry } from "../lib/tools";
+import { formatToolError, formatToolStart } from "./tool-events";
 
 const HELP = `可用命令：
   /model                      列出当前厂商可用模型
@@ -54,6 +56,7 @@ async function main() {
   const temperature =
     values.temperature !== undefined ? Number(values.temperature) : undefined;
   const maxTokens = values["max-tokens"] ? Number(values["max-tokens"]) : 1024;
+  const toolRegistry = createToolRegistry();
 
   const session = new Session({
     provider: providerName,
@@ -66,6 +69,7 @@ async function main() {
       temperature: Number.isFinite(temperature) ? temperature : undefined,
       maxTokens: Number.isFinite(maxTokens) ? maxTokens : 1024,
     },
+    toolRegistry,
   });
 
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -171,8 +175,24 @@ async function main() {
         await handleCommand(line);
       } else {
         if (isTTY) process.stdout.write("workbot> ");
+        let printedText = false;
         try {
-          await session.send(line, (chunk) => process.stdout.write(chunk));
+          await session.send(line, {
+            text: (chunk) => {
+              printedText = true;
+              process.stdout.write(chunk);
+            },
+            toolStart: (call) => {
+              if (printedText) process.stdout.write("\n");
+              console.log(formatToolStart(call, isTTY));
+              printedText = false;
+            },
+            tool: (call) => {
+              if (call.isError) {
+                console.error(formatToolError(call, isTTY));
+              }
+            },
+          });
           process.stdout.write("\n");
         } catch (error) {
           const message =

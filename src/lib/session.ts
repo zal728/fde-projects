@@ -7,8 +7,11 @@ import {
   type Effort,
   type Provider,
   type ProviderName,
+  type StreamEvents,
   type TokenUsage,
+  type ToolDeclaration,
 } from "./providers";
+import { toolInputSchema, ToolRegistry } from "./tools";
 
 export interface TurnRecord extends TokenUsage {
   provider: ProviderName;
@@ -19,6 +22,7 @@ export interface SessionSettings {
   maxTokens: number;
   effort?: Effort;
   temperature?: number;
+  maxToolRounds?: number;
 }
 
 export interface CostReport {
@@ -35,9 +39,13 @@ export interface SessionOptions {
   model?: string;
   systemPrompt: string;
   settings?: Partial<SessionSettings>;
+  toolRegistry?: ToolRegistry;
   // 测试用：注入假厂商。生产不传，走 createProvider。
   providerFactory?: (name: ProviderName) => Provider;
 }
+
+export type SessionSendEvents = StreamEvents;
+export type SendEvents = ((chunk: string) => void) | SessionSendEvents;
 
 const defaultFactory = (name: ProviderName): Provider => createProvider(name);
 
@@ -48,6 +56,7 @@ export class Session {
   messages: ChatMessage[] = [];
   turns: TurnRecord[] = [];
   settings: SessionSettings;
+  toolRegistry?: ToolRegistry;
 
   private factory: (name: ProviderName) => Provider;
   private providers = new Map<ProviderName, Provider>();
@@ -57,7 +66,12 @@ export class Session {
     this.providerName = options.provider;
     this.model = options.model ?? this.currentProvider.defaultModel;
     this.systemPrompt = options.systemPrompt;
-    this.settings = { maxTokens: 1024, ...options.settings };
+    this.toolRegistry = options.toolRegistry;
+    this.settings = {
+      maxTokens: 1024,
+      maxToolRounds: 8,
+      ...options.settings,
+    };
     this.providers.set(this.providerName, this.factory(this.providerName));
   }
 
@@ -91,18 +105,46 @@ export class Session {
     this.systemPrompt = text;
   }
 
-  async send(
-    text: string,
-    onText: (chunk: string) => void,
-  ): Promise<TurnRecord> {
+  /** 记录一次模型用量；后面的研究链也可以用它记录子任务花费。 */
+  record(
+    model: string,
+    usage: TokenUsage,
+    providerName: ProviderName = this.providerName,
+  ): TurnRecord {
+    const turn: TurnRecord = {
+      provider: providerName,
+      model,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+    };
+    this.turns.push(turn);
+    return turn;
+  }
+
+  private buildToolDeclarations(): ToolDeclaration[] | undefined {
+    if (!this.toolRegistry) return undefined;
+
+    const tools = this.toolRegistry.getAll();
+    if (tools.length === 0) return undefined;
+
+    return tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: toolInputSchema(tool),
+    }));
+  }
+
+  async send(text: string, events: SendEvents = {}): Promise<TurnRecord> {
+    const streamEvents: SessionSendEvents =
+      typeof events === "function" ? { text: events } : events;
+
     // 先拼出本次请求要发的消息（历史 + 这一句），但先不写进 this.messages。
     const requestMessages: ChatMessage[] = [
       ...this.messages,
       { role: "user", content: text },
     ];
 
-    let answer = "";
-    const usage = await this.currentProvider.stream(
+    const result = await this.currentProvider.stream(
       {
         model: this.model,
         system: this.systemPrompt,
@@ -110,26 +152,21 @@ export class Session {
         maxTokens: this.settings.maxTokens,
         effort: this.settings.effort,
         temperature: this.settings.temperature,
+        maxToolRounds: this.settings.maxToolRounds,
+        tools: this.buildToolDeclarations(),
+        runTool: this.toolRegistry
+          ? (name, input) => this.toolRegistry!.execute(name, input)
+          : undefined,
       },
-      (chunk) => {
-        answer += chunk;
-        onText(chunk);
-      },
+      streamEvents,
     );
 
-    // 能走到这里说明调用成功，这一轮（问 + 答）才正式进历史。
-    // 上面一旦 throw，这两行不执行，失败轮不会污染上下文。
+    // 能走到这里说明整轮（包括工具往返和模型恢复）成功，这一问一答才进历史。
+    // provider 最终 throw 时，这两行不执行，失败轮不会污染上下文。
     this.messages.push({ role: "user", content: text });
-    this.messages.push({ role: "assistant", content: answer });
+    this.messages.push({ role: "assistant", content: result.text });
 
-    const turn: TurnRecord = {
-      provider: this.providerName,
-      model: this.model,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-    };
-    this.turns.push(turn);
-    return turn;
+    return this.record(this.model, result, this.providerName);
   }
 
   cost(): CostReport {

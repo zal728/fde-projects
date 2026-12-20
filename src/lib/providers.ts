@@ -4,6 +4,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
+import type { ToolResult } from "./tools/types";
+
 export type ProviderName = "anthropic" | "openai";
 export type Effort = "low" | "medium" | "high";
 
@@ -23,6 +25,36 @@ export interface ModelInfo {
   acceptsTemperature: boolean;
 }
 
+/** 发给模型的工具声明；inputSchema 已经是两家都能接收的 JSON Schema。 */
+export interface ToolDeclaration {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ToolStartInfo {
+  id?: string;
+  name: string;
+  input: unknown;
+}
+
+export interface ToolCallInfo extends ToolStartInfo {
+  id: string;
+  output: string;
+  isError: boolean;
+}
+
+export interface StreamEvents {
+  /** 模型文本增量，包含调用工具前的说明和最终回答。 */
+  text?: (chunk: string) => void;
+  /** 工具开始执行前触发，CLI 用来显示“正在调用什么”。 */
+  toolStart?: (call: ToolStartInfo) => void;
+  /** 工具执行结束后触发；失败也会触发，错误通过 isError 标识。 */
+  tool?: (call: ToolCallInfo) => void;
+}
+
+export type RunTool = (name: string, input: unknown) => Promise<ToolResult>;
+
 export interface CompletionOptions {
   model: string;
   system: string;
@@ -31,11 +63,20 @@ export interface CompletionOptions {
   effort?: Effort;
   temperature?: number;
   stopSequences?: string[];
+  tools?: ToolDeclaration[];
+  runTool?: RunTool;
+  /** 最多执行多少轮工具，默认 8；达到后再请求一次无工具最终回答。 */
+  maxToolRounds?: number;
 }
 
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
+}
+
+export interface StreamResult extends TokenUsage {
+  /** 最后一轮模型文本；中间“我先查一下”不会被 Session 当成最终答案落库。 */
+  text: string;
 }
 
 export interface Provider {
@@ -44,8 +85,14 @@ export interface Provider {
   defaultModel: string;
   stream(
     options: CompletionOptions,
-    onText: (chunk: string) => void,
-  ): Promise<TokenUsage>;
+    events?: StreamEvents,
+  ): Promise<StreamResult>;
+}
+
+interface PendingToolCall {
+  id: string;
+  name: string;
+  input: unknown;
 }
 
 // 价格来源：各家官方定价页，2026-12 核对。改价只改这张表。
@@ -114,6 +161,95 @@ export interface ProviderDeps {
   apiKey?: string;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toolBudgetSystemPrompt(system: string, reachedLimit: boolean): string {
+  if (!reachedLimit) return system;
+  return `${system}\n\nThe tool-call budget has been reached. Do not request more tools. Answer now using the tool results already available, and say plainly if something could not be completed.`;
+}
+
+/** 并行执行同一轮工具，但 Promise.all 保持输入顺序，方便按顺序回传结果。 */
+async function executeToolCalls(
+  calls: PendingToolCall[],
+  runTool: RunTool | undefined,
+  events: StreamEvents,
+): Promise<ToolCallInfo[]> {
+  return Promise.all(
+    calls.map(async (call): Promise<ToolCallInfo> => {
+      events.toolStart?.(call);
+
+      let result: ToolResult;
+      if (!runTool) {
+        result = {
+          ok: false,
+          output: "Tool execution is not configured for this session.",
+        };
+      } else {
+        try {
+          result = await runTool(call.name, call.input);
+        } catch (error) {
+          result = {
+            ok: false,
+            output: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }
+
+      const info: ToolCallInfo = {
+        ...call,
+        output: result.output,
+        isError: !result.ok,
+      };
+      events.tool?.(info);
+      return info;
+    }),
+  );
+}
+
+function extractAnthropicToolCalls(finalMessage: unknown): PendingToolCall[] {
+  if (!isRecord(finalMessage) || !Array.isArray(finalMessage.content))
+    return [];
+
+  const toolBlocks = finalMessage.content.filter(
+    (block): block is Record<string, unknown> =>
+      isRecord(block) && block.type === "tool_use",
+  );
+
+  return toolBlocks.map((block) => ({
+    id: typeof block.id === "string" ? block.id : "",
+    name: typeof block.name === "string" ? block.name : "",
+    input: isRecord(block.input) ? block.input : block.input,
+  }));
+}
+
+function assertCompleteAnthropicCalls(calls: PendingToolCall[]): void {
+  const incomplete = calls.some(
+    (call) => !call.id || !call.name || !isRecord(call.input),
+  );
+
+  if (incomplete) {
+    throw new Error(
+      "The model returned an incomplete tool call. No tool was executed; retry the request with a larger max token limit.",
+    );
+  }
+}
+
+function extractOpenAIFunctionCalls(output: unknown[]): PendingToolCall[] {
+  return output
+    .filter(
+      (item): item is Record<string, unknown> =>
+        isRecord(item) && item.type === "function_call",
+    )
+    .map((item) => ({
+      id: typeof item.call_id === "string" ? item.call_id : "",
+      name: typeof item.name === "string" ? item.name : "",
+      // 先保留 JSON 字符串；参数解析错误时不进入真实工具。
+      input: typeof item.arguments === "string" ? item.arguments : "{}",
+    }));
+}
+
 export function anthropic(deps: ProviderDeps = {}): Provider {
   // 第一次真正发请求时才 new SDK。这样切到一个没配 key 的厂商，
   // 不会在“切换”那一刻炸，而是在发消息时被 session 的 try/catch 接住并提示。
@@ -132,8 +268,9 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
     models: ANTHROPIC_MODELS,
     defaultModel: ANTHROPIC_MODELS[0].id,
 
-    async stream(options, onText) {
+    async stream(options, events = {}) {
       const sdk = getClient();
+      const maxToolRounds = options.maxToolRounds ?? 8;
 
       // temperature 按模型能力发送：DeepSeek 兼容端点支持（0~2），
       // 而 Claude 5.x 会拒绝，只有模型表标 true 才放进请求体。
@@ -142,35 +279,111 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
         options.temperature !== undefined &&
         modelInfo?.acceptsTemperature === true;
 
-      const params: Anthropic.MessageCreateParamsStreaming = {
-        model: options.model,
-        system: options.system,
-        messages: options.messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        max_tokens: options.maxTokens,
-        ...(sendTemperature ? { temperature: options.temperature } : {}),
-        // 思考强度用 effort；DeepSeek 兼容端点也认 output_config.effort。
-        ...(options.effort
-          ? { output_config: { effort: options.effort } }
-          : {}),
-        ...(options.stopSequences?.length
-          ? { stop_sequences: options.stopSequences }
-          : {}),
-        stream: true,
-      };
+      const messages: Record<string, unknown>[] = options.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
 
-      const stream = sdk.messages.stream(params);
-      // 每来一小段文字就回调，终端据此逐字打印。
-      stream.on("text", (chunk) => onText(chunk));
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let finalText = "";
 
-      // 等整条回复结束，finalMessage 里有合并好的 usage。
-      const finalMessage = await stream.finalMessage();
-      return {
-        inputTokens: finalMessage.usage.input_tokens,
-        outputTokens: finalMessage.usage.output_tokens,
-      };
+      for (let round = 0; ; round += 1) {
+        const canUseTools =
+          Boolean(options.tools?.length && options.runTool) &&
+          round < maxToolRounds;
+
+        const params = {
+          model: options.model,
+          system: toolBudgetSystemPrompt(
+            options.system,
+            round >= maxToolRounds,
+          ),
+          messages,
+          max_tokens: options.maxTokens,
+          ...(sendTemperature ? { temperature: options.temperature } : {}),
+          // 思考强度用 effort；DeepSeek 兼容端点也认 output_config.effort。
+          ...(options.effort
+            ? { output_config: { effort: options.effort } }
+            : {}),
+          ...(options.stopSequences?.length
+            ? { stop_sequences: options.stopSequences }
+            : {}),
+          ...(canUseTools
+            ? {
+                tools: options.tools!.map((tool) => ({
+                  name: tool.name,
+                  description: tool.description,
+                  input_schema: tool.inputSchema,
+                })),
+              }
+            : {}),
+          stream: true,
+        } as unknown as Anthropic.MessageCreateParamsStreaming;
+
+        const stream = sdk.messages.stream(params);
+        let roundText = "";
+        stream.on("text", (chunk) => {
+          roundText += chunk;
+          events.text?.(chunk);
+        });
+
+        // 等整条回复结束，finalMessage 里有合并好的 usage 和完整 content blocks。
+        const finalMessage = (await stream.finalMessage()) as unknown as Record<
+          string,
+          unknown
+        >;
+        const usage = isRecord(finalMessage.usage) ? finalMessage.usage : {};
+        inputTokens += Number(usage.input_tokens ?? 0);
+        outputTokens += Number(usage.output_tokens ?? 0);
+        finalText = roundText;
+
+        const stopReason = finalMessage.stop_reason;
+        const toolCalls = extractAnthropicToolCalls(finalMessage);
+
+        // 截断时工具 JSON 可能只写了一半。宁可让整轮失败，也不能执行残缺参数。
+        if (stopReason === "max_tokens" && toolCalls.length > 0) {
+          throw new Error(
+            "The model response was truncated in the middle of a tool call. No tool was executed; retry with a larger max token limit.",
+          );
+        }
+
+        if (
+          stopReason !== "tool_use" ||
+          toolCalls.length === 0 ||
+          !canUseTools
+        ) {
+          break;
+        }
+
+        assertCompleteAnthropicCalls(toolCalls);
+
+        // 完整 assistant content 必须原样回传，包括 text 和 tool_use blocks。
+        messages.push({
+          role: "assistant",
+          content: finalMessage.content,
+        });
+
+        const results = await executeToolCalls(
+          toolCalls,
+          options.runTool,
+          events,
+        );
+
+        // DeepSeek/Anthropic 要求同一批 tool_result 放在同一条 user 消息里，
+        // 且不要在工具结果之间插入普通文本。
+        messages.push({
+          role: "user",
+          content: results.map((result) => ({
+            type: "tool_result",
+            tool_use_id: result.id,
+            content: result.output,
+            is_error: result.isError,
+          })),
+        });
+      }
+
+      return { text: finalText, inputTokens, outputTokens };
     },
   };
 }
@@ -191,8 +404,9 @@ export function openai(deps: ProviderDeps = {}): Provider {
     models: OPENAI_MODELS,
     defaultModel: OPENAI_MODELS[0].id,
 
-    async stream(options, onText) {
+    async stream(options, events = {}) {
       const sdk = getClient();
+      const maxToolRounds = options.maxToolRounds ?? 8;
 
       // 只有模型表明确支持 temperature 才发送；这一代 reasoning 模型发了会 400。
       // 价格表外的未知模型查不到能力标记，保守起见也不发。
@@ -201,47 +415,169 @@ export function openai(deps: ProviderDeps = {}): Provider {
         options.temperature !== undefined &&
         modelInfo?.acceptsTemperature === true;
 
-      const stream = await sdk.responses.create({
-        model: options.model,
-        // OpenAI 把系统提示词放在 instructions，而不是 messages 里的 system 角色。
-        instructions: options.system,
-        input: options.messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        max_output_tokens: options.maxTokens,
-        ...(options.effort ? { reasoning: { effort: options.effort } } : {}),
-        ...(sendTemperature ? { temperature: options.temperature } : {}),
-        ...(options.stopSequences?.length
-          ? { stop: options.stopSequences }
-          : {}),
-        stream: true,
-      });
+      const input: Record<string, unknown>[] = options.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
 
-      let usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let finalText = "";
 
-      for await (const event of stream) {
-        if (event.type === "response.output_text.delta") {
-          onText(event.delta);
-        } else if (
-          event.type === "response.completed" ||
-          event.type === "response.incomplete"
-        ) {
-          // completed = 正常结束；incomplete = 被 max_output_tokens 截断，
-          // 两种情况 response.usage 都在，都要计费。
-          const u = event.response.usage;
-          usage = {
-            inputTokens: u?.input_tokens ?? 0,
-            outputTokens: u?.output_tokens ?? 0,
-          };
-        } else if (event.type === "response.failed") {
+      for (let round = 0; ; round += 1) {
+        const canUseTools =
+          Boolean(options.tools?.length && options.runTool) &&
+          round < maxToolRounds;
+
+        const params = {
+          model: options.model,
+          // OpenAI 把系统提示词放在 instructions，而不是 messages 里的 system 角色。
+          instructions: toolBudgetSystemPrompt(
+            options.system,
+            round >= maxToolRounds,
+          ),
+          input,
+          max_output_tokens: options.maxTokens,
+          ...(options.effort ? { reasoning: { effort: options.effort } } : {}),
+          ...(sendTemperature ? { temperature: options.temperature } : {}),
+          ...(options.stopSequences?.length
+            ? { stop: options.stopSequences }
+            : {}),
+          ...(canUseTools
+            ? {
+                tools: options.tools!.map((tool) => ({
+                  type: "function",
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.inputSchema,
+                  strict: true,
+                })),
+              }
+            : {}),
+          stream: true,
+        } as unknown as OpenAI.Responses.ResponseCreateParamsStreaming;
+
+        const stream = await sdk.responses.create(params);
+
+        let roundText = "";
+        let response: Record<string, unknown> | null = null;
+        let incomplete = false;
+
+        for await (const event of stream) {
+          if (event.type === "response.output_text.delta") {
+            const delta = (event as unknown as { delta?: string }).delta;
+            if (delta) {
+              roundText += delta;
+              events.text?.(delta);
+            }
+          } else if (event.type === "response.completed") {
+            response = (
+              event as unknown as { response: Record<string, unknown> }
+            ).response;
+          } else if (event.type === "response.incomplete") {
+            response = (
+              event as unknown as { response: Record<string, unknown> }
+            ).response;
+            incomplete = true;
+          } else if (event.type === "response.failed") {
+            const failed = event as unknown as {
+              response?: { error?: { message?: string } };
+            };
+            throw new Error(
+              failed.response?.error?.message ?? "OpenAI response failed",
+            );
+          }
+        }
+
+        if (!response) {
+          throw new Error("OpenAI stream ended without a completed response.");
+        }
+
+        const usage = isRecord(response.usage) ? response.usage : {};
+        inputTokens += Number(usage.input_tokens ?? 0);
+        outputTokens += Number(usage.output_tokens ?? 0);
+        finalText =
+          typeof response.output_text === "string"
+            ? response.output_text
+            : roundText;
+
+        const outputItems = Array.isArray(response.output)
+          ? response.output
+          : [];
+        const toolCalls = extractOpenAIFunctionCalls(outputItems);
+
+        // incomplete 时 function_call 的 arguments 可能不完整，不能执行。
+        if (incomplete && toolCalls.length > 0) {
           throw new Error(
-            event.response.error?.message ?? "OpenAI response failed",
+            "The OpenAI response was incomplete in the middle of a tool call. No tool was executed; retry with a larger max output token limit.",
           );
+        }
+
+        if (
+          response.status !== "completed" ||
+          toolCalls.length === 0 ||
+          !canUseTools
+        ) {
+          break;
+        }
+
+        // 必须保留原始 output 项（reasoning、message、function_call 等），
+        // 不能只把函数调用抽出来，否则下一轮 Responses 上下文不完整。
+        for (const item of outputItems) {
+          if (isRecord(item)) input.push(item);
+        }
+
+        const parsedCalls: PendingToolCall[] = [];
+        const parseErrors = new Map<string, string>();
+
+        for (const call of toolCalls) {
+          try {
+            parsedCalls.push({
+              ...call,
+              input: JSON.parse(call.input as string),
+            });
+          } catch {
+            parseErrors.set(
+              call.id,
+              `Invalid JSON arguments for ${call.name}. Re-emit the tool call with a valid JSON object.`,
+            );
+          }
+        }
+
+        const executed = await executeToolCalls(
+          parsedCalls,
+          options.runTool,
+          events,
+        );
+
+        // 按原始 call_id 顺序追加 function_call_output。
+        for (const call of toolCalls) {
+          const parseError = parseErrors.get(call.id);
+          const matched = executed.find((result) => result.id === call.id);
+          const output =
+            parseError ??
+            matched?.output ??
+            `Tool ${call.name} did not return a result.`;
+
+          if (parseError) {
+            events.toolStart?.(call);
+            events.tool?.({
+              ...call,
+              input: call.input,
+              output: parseError,
+              isError: true,
+            });
+          }
+
+          input.push({
+            type: "function_call_output",
+            call_id: call.id,
+            output,
+          });
         }
       }
 
-      return usage;
+      return { text: finalText, inputTokens, outputTokens };
     },
   };
 }
