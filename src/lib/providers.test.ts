@@ -86,13 +86,17 @@ describe("anthropic provider", () => {
       apiKey: "test-key",
     });
     const chunks: string[] = [];
-    const usage = await provider.stream(
+    const result = await provider.stream(
       { ...baseOptions, effort: "low", temperature: 0.9 },
-      (t) => chunks.push(t),
+      { text: (t) => chunks.push(t) },
     );
 
     expect(chunks.join("")).toBe("你好，在的");
-    expect(usage).toEqual({ inputTokens: 358, outputTokens: 114 });
+    expect(result).toEqual({
+      inputTokens: 358,
+      outputTokens: 114,
+      text: "你好，在的",
+    });
 
     expect(requestBody.model).toBe("test-model");
     expect(requestBody.system).toBe("你是 WorkBot");
@@ -163,7 +167,7 @@ describe("anthropic provider", () => {
     });
     await provider.stream(
       { ...baseOptions, model: "deepseek-flash", temperature: 0.8 },
-      () => {},
+      {},
     );
     expect(requestBody.temperature).toBe(0.8);
   });
@@ -224,13 +228,17 @@ describe("openai provider", () => {
       apiKey: "test-key",
     });
     const chunks: string[] = [];
-    const usage = await provider.stream(
+    const result = await provider.stream(
       { ...baseOptions, effort: "medium", temperature: 0.7 },
-      (t) => chunks.push(t),
+      { text: (t) => chunks.push(t) },
     );
 
     expect(chunks.join("")).toBe("Hello there");
-    expect(usage).toEqual({ inputTokens: 42, outputTokens: 7 });
+    expect(result).toEqual({
+      inputTokens: 42,
+      outputTokens: 7,
+      text: "Hello there",
+    });
 
     expect(requestBody.model).toBe("test-model");
     expect(requestBody.instructions).toBe("你是 WorkBot");
@@ -262,8 +270,6 @@ describe("openai provider", () => {
       fetch: fakeFetch as unknown as typeof fetch,
       apiKey: "test-key",
     });
-    await expect(provider.stream(baseOptions, () => {})).rejects.toThrow(
-      "boom",
-    );
+    await expect(provider.stream(baseOptions, {})).rejects.toThrow("boom");
   });
 });

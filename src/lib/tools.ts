@@ -1,0 +1,137 @@
+import { z } from "zod";
+
+import { calculatorTool } from "./tools/calculator";
+import { saveNoteTool } from "./tools/notes";
+import {
+  createReadUrlTool,
+  createWebSearchTool,
+  type AddressLookup,
+  type FetchLike,
+} from "./tools/web";
+import type { AnyTool, ToolResult } from "./tools/types";
+
+export { tool } from "./tools/types";
+export type { Tool, ToolResult } from "./tools/types";
+export { calculateExpression, calculatorTool } from "./tools/calculator";
+export { saveNote, saveNoteTool } from "./tools/notes";
+export {
+  assertPublicUrl,
+  htmlToText,
+  isBlockedIp,
+  readLimitedBody,
+  readPage,
+  searchBrave,
+  searchWeb,
+} from "./tools/web";
+
+export interface ToolJsonSchema {
+  type?: string;
+  properties?: Record<string, unknown>;
+  required?: string[];
+  additionalProperties?: boolean;
+  [key: string]: unknown;
+}
+
+/** 生成 Anthropic input_schema / OpenAI parameters 都能使用的 JSON Schema。 */
+export function toolInputSchema(tool: AnyTool): ToolJsonSchema {
+  const schema = z.toJSONSchema(tool.input) as ToolJsonSchema;
+  delete schema.$schema;
+
+  // OpenAI strict function tools要求对象不允许额外字段。
+  if (schema.type === "object" && schema.properties) {
+    schema.additionalProperties = false;
+  }
+
+  return schema;
+}
+
+export class ToolRegistry {
+  private readonly tools = new Map<string, AnyTool>();
+
+  register(tool: AnyTool): this {
+    this.tools.set(tool.name, tool);
+    return this;
+  }
+
+  get(name: string): AnyTool | undefined {
+    return this.tools.get(name);
+  }
+
+  getAll(): AnyTool[] {
+    return [...this.tools.values()];
+  }
+
+  names(): string[] {
+    return this.getAll().map((tool) => tool.name);
+  }
+
+  /**
+   * 所有可预期错误都转成 tool result。
+   * 模型需要看到错误并决定改参数、换工具或放弃，而不是让整个终端进程崩掉。
+   */
+  async execute(name: string, rawInput: unknown): Promise<ToolResult> {
+    const tool = this.tools.get(name);
+
+    if (!tool) {
+      const available = this.names().join(", ") || "none";
+      return {
+        ok: false,
+        output: `Unknown tool "${name}". Available tools: ${available}. Choose one of these tools or answer without tools.`,
+      };
+    }
+
+    const parsed = tool.input.safeParse(rawInput);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        output: `Invalid input for ${name}: ${z.prettifyError(parsed.error)}. Correct the arguments and call the tool again.`,
+      };
+    }
+
+    try {
+      const output = await tool.run(parsed.data);
+      return {
+        ok: true,
+        output: typeof output === "string" ? output : JSON.stringify(output),
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        output: `${message} Fix the input if possible, try another approach, or explain the limitation to the user.`,
+      };
+    }
+  }
+}
+
+export interface CreateToolRegistryOptions {
+  braveApiKey?: string;
+  fetch?: FetchLike;
+  lookup?: AddressLookup;
+}
+
+/**
+ * 一个注册表同时服务 Anthropic/OpenAI。
+ * web_search 是可选工具：没有 Brave key 时直接不暴露给模型，避免模型调用必败工具。
+ */
+export function createToolRegistry(
+  options: CreateToolRegistryOptions = {},
+): ToolRegistry {
+  const braveApiKey = options.braveApiKey ?? process.env.BRAVE_SEARCH_KEY;
+  const webDeps = {
+    fetch: options.fetch,
+    lookup: options.lookup,
+    braveApiKey,
+  };
+
+  const registry = new ToolRegistry()
+    .register(calculatorTool)
+    .register(createReadUrlTool(webDeps))
+    .register(saveNoteTool);
+
+  if (braveApiKey?.trim()) {
+    registry.register(createWebSearchTool(webDeps));
+  }
+
+  return registry;
+}

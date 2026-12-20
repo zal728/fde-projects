@@ -10,6 +10,8 @@ import {
   type Effort,
   type ProviderName,
 } from "../lib/providers";
+import { createToolRegistry } from "../lib/tools";
+import { formatToolError, formatToolStart } from "./tool-events";
 
 const HELP = `可用命令：
   /model                      列出当前厂商可用模型
@@ -18,6 +20,7 @@ const HELP = `可用命令：
   /system                     查看当前系统提示词
   /system <新提示词>           替换系统提示词（对下一轮生效）
   /cost                       显示本次会话 token 用量和估算花费
+  /research <问题>            读取内部政策和可选网页资料，生成带引用的研究报告
   /help                       显示本帮助
   /exit                       退出`;
 
@@ -54,6 +57,7 @@ async function main() {
   const temperature =
     values.temperature !== undefined ? Number(values.temperature) : undefined;
   const maxTokens = values["max-tokens"] ? Number(values["max-tokens"]) : 1024;
+  const toolRegistry = createToolRegistry();
 
   const session = new Session({
     provider: providerName,
@@ -66,6 +70,7 @@ async function main() {
       temperature: Number.isFinite(temperature) ? temperature : undefined,
       maxTokens: Number.isFinite(maxTokens) ? maxTokens : 1024,
     },
+    toolRegistry,
   });
 
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -155,6 +160,28 @@ async function main() {
         }
         break;
       }
+      case "research": {
+        if (!rest) {
+          console.log("用法：/research <你的问题>");
+          break;
+        }
+
+        console.log();
+        try {
+          await session.research(rest, {
+            step: (message) => console.log(`· ${message}`),
+            text: (chunk) => process.stdout.write(chunk),
+          });
+          process.stdout.write("\n");
+        } catch (error) {
+          process.stdout.write("\n");
+          const message =
+            error instanceof Error ? error.message : String(error);
+          console.error(`[研究失败] ${message}`);
+          console.error("这一轮研究结果没有写入对话历史，可修正问题后重试。");
+        }
+        break;
+      }
       default:
         console.log(`未知命令 /${cmd}，输入 /help 看全部命令。`);
     }
@@ -171,8 +198,24 @@ async function main() {
         await handleCommand(line);
       } else {
         if (isTTY) process.stdout.write("workbot> ");
+        let printedText = false;
         try {
-          await session.send(line, (chunk) => process.stdout.write(chunk));
+          await session.send(line, {
+            text: (chunk) => {
+              printedText = true;
+              process.stdout.write(chunk);
+            },
+            toolStart: (call) => {
+              if (printedText) process.stdout.write("\n");
+              console.log(formatToolStart(call, isTTY));
+              printedText = false;
+            },
+            tool: (call) => {
+              if (call.isError) {
+                console.error(formatToolError(call, isTTY));
+              }
+            },
+          });
           process.stdout.write("\n");
         } catch (error) {
           const message =

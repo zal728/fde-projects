@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Session } from "./session";
-import type { Provider, TokenUsage } from "./providers";
+import type { CompletionOptions, Provider, TokenUsage } from "./providers";
+import { createToolRegistry } from "./tools";
 
 interface FakeOptions {
   answer?: string;
@@ -9,7 +10,9 @@ interface FakeOptions {
 }
 
 function fakeProvider(name: "anthropic" | "openai", options: FakeOptions = {}) {
-  const calls: Array<{ model: string; messages: unknown[] }> = [];
+  const calls: Array<
+    Pick<CompletionOptions, "model" | "messages" | "tools" | "runTool">
+  > = [];
   let hasFailed = false;
 
   const provider: Provider = {
@@ -31,15 +34,18 @@ function fakeProvider(name: "anthropic" | "openai", options: FakeOptions = {}) {
         acceptsTemperature: false,
       },
     ],
-    async stream(request, onText) {
+    async stream(request, events = {}) {
       calls.push({ model: request.model, messages: request.messages });
       if (options.failFirst && !hasFailed) {
         hasFailed = true;
         throw new Error("network down");
       }
       const text = options.answer ?? "ok";
-      onText(text);
-      return options.usage ?? { inputTokens: 100, outputTokens: 50 };
+      events.text?.(text);
+      return {
+        text,
+        ...(options.usage ?? { inputTokens: 100, outputTokens: 50 }),
+      };
     },
   };
 
@@ -157,5 +163,91 @@ describe("Session 中途切厂商", () => {
       content: "我是克劳德",
     });
     expect(session.messages).toHaveLength(4);
+  });
+});
+
+describe("Session 工具调用", () => {
+  it("把工具声明、registry.execute 和工具事件透传给 provider", async () => {
+    const registry = createToolRegistry({ braveApiKey: "" });
+    const fakes = {
+      anthropic: fakeProvider("anthropic"),
+      openai: fakeProvider("openai"),
+    };
+    const session = new Session({
+      provider: "anthropic",
+      systemPrompt: "sys",
+      toolRegistry: registry,
+      providerFactory: (name) => fakes[name].provider,
+    });
+
+    const toolEvents: string[] = [];
+    fakes.anthropic.provider.stream = async (request, events = {}) => {
+      expect(request.tools?.map((tool) => tool.name)).toContain("calculator");
+      expect(request.runTool).toBeTypeOf("function");
+
+      const result = await request.runTool!("calculator", {
+        expression: "21 * 2",
+      });
+      expect(result).toEqual({ ok: true, output: "42" });
+
+      events.toolStart?.({ id: "call_1", name: "calculator", input: {} });
+      events.tool?.({
+        id: "call_1",
+        name: "calculator",
+        input: {},
+        output: "42",
+        isError: false,
+      });
+      events.text?.("42");
+
+      return { text: "42", inputTokens: 10, outputTokens: 5 };
+    };
+
+    await session.send("算一下", {
+      tool: (call) => toolEvents.push(call.name),
+    });
+
+    expect(toolEvents).toEqual(["calculator"]);
+    expect(session.messages[1]?.content).toBe("42");
+  });
+
+  it("只把 provider 返回的最终文本写入历史，不写工具前的中间播报", async () => {
+    const fakes = {
+      anthropic: fakeProvider("anthropic"),
+      openai: fakeProvider("openai"),
+    };
+    fakes.anthropic.provider.stream = async (_request, events = {}) => {
+      events.text?.("我先算一下。");
+      return { text: "最终答案是 42。", inputTokens: 1, outputTokens: 1 };
+    };
+
+    const session = makeSession(fakes);
+    await session.send("计算", () => {});
+
+    expect(session.messages[1]?.content).toBe("最终答案是 42。");
+  });
+});
+
+describe("Session.record", () => {
+  it("记录指定模型、用量和 provider，并返回 TurnRecord", () => {
+    const fakes = {
+      anthropic: fakeProvider("anthropic"),
+      openai: fakeProvider("openai"),
+    };
+    const session = makeSession(fakes);
+
+    const turn = session.record(
+      "research-model",
+      { inputTokens: 12, outputTokens: 6 },
+      "openai",
+    );
+
+    expect(turn).toEqual({
+      provider: "openai",
+      model: "research-model",
+      inputTokens: 12,
+      outputTokens: 6,
+    });
+    expect(session.turns).toContain(turn);
   });
 });

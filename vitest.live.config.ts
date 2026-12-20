@@ -35,9 +35,15 @@ const localEnv = parseEnvFile(
   fileURLToPath(new URL("./.env.local", import.meta.url)),
 );
 
+const src = fileURLToPath(new URL("./src", import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    alias: { "@/": `${src}/` },
+  },
   test: {
     include: ["src/**/*.live.test.ts"],
+    setupFiles: ["./src/test/setup.ts"],
     testTimeout: 180_000,
     env: localEnv,
   },
