@@ -20,6 +20,7 @@ export {
   isBlockedIp,
   readLimitedBody,
   readPage,
+  searchBrave,
   searchWeb,
 } from "./tools/web";
 

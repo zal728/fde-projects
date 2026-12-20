@@ -362,10 +362,17 @@ interface BraveResponse {
   };
 }
 
-export async function searchWeb(
+export interface BraveSearchResult {
+  title: string;
+  url: string;
+  description: string;
+}
+
+/** 返回结构化搜索结果，研究链需要取第一条链接继续抓正文。 */
+export async function searchBrave(
   query: string,
   deps: WebDeps = {},
-): Promise<string> {
+): Promise<BraveSearchResult[]> {
   const apiKey = (deps.braveApiKey ?? deps.apiKey)?.trim();
   if (!apiKey) {
     throw new Error(
@@ -411,7 +418,19 @@ export async function searchWeb(
   }
 
   const data = (await response.json()) as BraveResponse;
-  const results = (data.web?.results ?? []).slice(0, 5);
+
+  return (data.web?.results ?? []).slice(0, 5).map((result) => ({
+    title: result.title?.trim() || "Untitled result",
+    url: result.url?.trim() || "",
+    description: result.description?.trim() || "No summary available.",
+  }));
+}
+
+export async function searchWeb(
+  query: string,
+  deps: WebDeps = {},
+): Promise<string> {
+  const results = await searchBrave(query, deps);
 
   if (results.length === 0) {
     return `No web results found for query "${query}". Try broader keywords.`;
@@ -419,10 +438,7 @@ export async function searchWeb(
 
   return results
     .map((result, index) => {
-      const title = result.title?.trim() || "Untitled result";
-      const link = result.url?.trim() || "No URL";
-      const snippet = result.description?.trim() || "No summary available.";
-      return `${index + 1}. ${title}\n${link}\n${snippet}`;
+      return `${index + 1}. ${result.title}\n${result.url || "No URL"}\n${result.description}`;
     })
     .join("\n\n");
 }

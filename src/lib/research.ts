@@ -1,0 +1,430 @@
+// Day 7 第三部分：把一个复杂研究问题拆成“计划 → 收集 → 提取 → 写作”。
+// 每一步都是独立模型调用，避免一个大 prompt 同时选资料、读资料、提取和写答案。
+import { z } from "zod";
+
+import { getAllPolicies, getPolicyBySlug } from "./policies";
+import type { Provider, ProviderName, TokenUsage } from "./providers";
+import {
+  readPage as fetchPage,
+  searchBrave,
+  type AddressLookup,
+  type BraveSearchResult,
+  type FetchLike,
+} from "./tools/web";
+
+export interface ResearchPlan {
+  policySlugs: string[];
+  searches: string[];
+}
+
+export interface ResearchSource {
+  id: number;
+  kind: "policy" | "web";
+  title: string;
+  content: string;
+  url?: string;
+}
+
+export interface ResearchEvents {
+  step?: (message: string) => void;
+  text?: (delta: string) => void;
+  spend?: (model: string, usage: TokenUsage) => void;
+}
+
+export interface ResearchOptions {
+  smallModel?: string;
+  largeModel?: string;
+  braveApiKey?: string;
+  fetch?: FetchLike;
+  lookup?: AddressLookup;
+  // 测试注入：不打真实 Brave/网页。
+  search?: (query: string) => Promise<BraveSearchResult[]>;
+  readPage?: (url: string) => Promise<string>;
+}
+
+export interface ResearchResult {
+  answer: string;
+  plan: ResearchPlan;
+  sources: ResearchSource[];
+  modelCalls: number;
+}
+
+const planSchema = z.object({
+  policySlugs: z.array(z.string().trim().min(1)).max(3),
+  searches: z.array(z.string().trim().min(1)).max(3),
+});
+
+type ParsedPlan =
+  { ok: true; plan: ResearchPlan } | { ok: false; error: string };
+
+function defaultModels(providerName: ProviderName): {
+  smallModel: string;
+  largeModel: string;
+} {
+  if (providerName === "openai") {
+    return { smallModel: "gpt-5.4-mini", largeModel: "gpt-5.4" };
+  }
+  return { smallModel: "deepseek-flash", largeModel: "deepseek-v4-pro" };
+}
+
+function resolveModels(
+  provider: Provider,
+  options: ResearchOptions,
+): { smallModel: string; largeModel: string } {
+  const defaults = defaultModels(provider.name);
+  return {
+    smallModel:
+      options.smallModel ??
+      process.env.RESEARCH_SMALL_MODEL ??
+      defaults.smallModel,
+    largeModel:
+      options.largeModel ??
+      process.env.RESEARCH_LARGE_MODEL ??
+      defaults.largeModel,
+  };
+}
+
+function extractJsonObject(raw: string): string {
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced?.[1] ?? raw;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+
+  if (start >= 0 && end > start) {
+    return candidate.slice(start, end + 1);
+  }
+  return candidate.trim();
+}
+
+function parsePlan(raw: string): ParsedPlan {
+  let json: unknown;
+  try {
+    json = JSON.parse(extractJsonObject(raw));
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Output is not valid JSON: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+
+  const parsed = planSchema.safeParse(json);
+  if (!parsed.success) {
+    return { ok: false, error: z.prettifyError(parsed.error) };
+  }
+
+  return {
+    ok: true,
+    plan: {
+      policySlugs: [...new Set(parsed.data.policySlugs)].slice(0, 3),
+      searches: [...new Set(parsed.data.searches)].slice(0, 3),
+    },
+  };
+}
+
+interface ModelCallOptions {
+  model: string;
+  system: string;
+  user: string;
+  maxTokens?: number;
+  text?: (delta: string) => void;
+}
+
+async function complete(
+  provider: Provider,
+  call: ModelCallOptions,
+  onSpend: (model: string, usage: TokenUsage) => void,
+): Promise<string> {
+  const result = await provider.stream(
+    {
+      model: call.model,
+      system: call.system,
+      messages: [{ role: "user", content: call.user }],
+      maxTokens: call.maxTokens ?? 1200,
+    },
+    call.text ? { text: call.text } : {},
+  );
+
+  onSpend(call.model, {
+    inputTokens: result.inputTokens,
+    outputTokens: result.outputTokens,
+  });
+
+  return result.text.trim();
+}
+
+function buildPlanPrompt(question: string): { system: string; user: string } {
+  const catalog = getAllPolicies()
+    .map((policy) => `- ${policy.slug}: ${policy.title}`)
+    .join("\n");
+
+  const system = `You are a research planner for WorkBot. Choose the smallest set of sources needed to answer the question.
+Return ONLY minified JSON matching this shape:
+{"policySlugs": string[], "searches": string[]}
+Rules:
+- policySlugs must come from the provided policy catalog and contain at most 3 items.
+- searches are public-web queries needed only when local policies may be insufficient; use at most 3 items.
+- Use empty arrays when a source type is unnecessary. Do not output markdown or explanation.`;
+
+  const user = `Question:
+${question}
+
+Available local policies:
+${catalog}`;
+
+  return { system, user };
+}
+
+async function createPlan(
+  question: string,
+  provider: Provider,
+  model: string,
+  onSpend: (model: string, usage: TokenUsage) => void,
+): Promise<ResearchPlan> {
+  const first = buildPlanPrompt(question);
+  let raw = await complete(
+    provider,
+    { model, system: first.system, user: first.user, maxTokens: 500 },
+    onSpend,
+  );
+  let parsed = parsePlan(raw);
+
+  if (parsed.ok) return parsed.plan;
+
+  const retryUser = `${first.user}
+
+Your previous output was invalid:
+${parsed.error}
+
+Your previous raw output was:
+${raw}
+
+Return one corrected JSON object only. Do not include markdown.`;
+
+  raw = await complete(
+    provider,
+    { model, system: first.system, user: retryUser, maxTokens: 500 },
+    onSpend,
+  );
+  parsed = parsePlan(raw);
+
+  if (parsed.ok) return parsed.plan;
+
+  throw new Error(
+    `Research planner returned invalid JSON after one correction retry. Last model output:\n${raw}`,
+  );
+}
+
+async function collectSources(
+  question: string,
+  plan: ResearchPlan,
+  events: ResearchEvents,
+  options: ResearchOptions,
+): Promise<ResearchSource[]> {
+  const sources: ResearchSource[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const slug of plan.policySlugs) {
+    const policy = getPolicyBySlug(slug);
+    if (!policy) continue;
+
+    sources.push({
+      id: sources.length + 1,
+      kind: "policy",
+      title: policy.title,
+      content: policy.body,
+    });
+  }
+
+  const apiKey = (options.braveApiKey ?? process.env.BRAVE_SEARCH_KEY)?.trim();
+  const searchQueries = plan.searches.slice(0, 3);
+
+  if (searchQueries.length > 0 && !apiKey) {
+    events.step?.("未配置搜索 key，仅使用内部政策");
+    return sources.map((source, index) => ({ ...source, id: index + 1 }));
+  }
+
+  const search =
+    options.search ??
+    ((query: string) =>
+      searchBrave(query, {
+        braveApiKey: apiKey,
+        fetch: options.fetch,
+        lookup: options.lookup,
+      }));
+
+  const readPage =
+    options.readPage ??
+    ((url: string) =>
+      fetchPage(url, {
+        fetch: options.fetch,
+        lookup: options.lookup,
+      }));
+
+  for (const query of searchQueries) {
+    try {
+      const results = await search(query);
+      const first = results.find(
+        (result) => result.url && !seenUrls.has(result.url),
+      );
+      if (!first?.url) continue;
+
+      seenUrls.add(first.url);
+      let content: string;
+
+      try {
+        content = await readPage(first.url);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        content = `Web page could not be read (${reason}). Search snippet fallback:\n${first.description}`;
+      }
+
+      sources.push({
+        id: sources.length + 1,
+        kind: "web",
+        title: first.title,
+        url: first.url,
+        content: `URL: ${first.url}\n\n${content}`,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      events.step?.(`网页搜索“${query}”失败，已跳过：${reason}`);
+    }
+  }
+
+  return sources.map((source, index) => ({ ...source, id: index + 1 }));
+}
+
+async function extractSourceNotes(
+  question: string,
+  sources: ResearchSource[],
+  provider: Provider,
+  model: string,
+  onSpend: (model: string, usage: TokenUsage) => void,
+): Promise<string[]> {
+  return Promise.all(
+    sources.map(async (source) => {
+      const system = `You extract only facts relevant to the user's question from one numbered source.
+Output concise bullet points. Every bullet must preserve the source citation [${source.id}].
+Do not add facts from outside this source. If the source has no relevant fact, output "- No relevant fact found [${source.id}]."`;
+
+      const user = `Question:
+${question}
+
+Source [${source.id}] title: ${source.title}
+Source content:
+${source.content}`;
+
+      try {
+        const notes = await complete(
+          provider,
+          { model, system, user, maxTokens: 1200 },
+          onSpend,
+        );
+        return `### Source [${source.id}] ${source.title}\n${notes}`;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Failed to extract source [${source.id}] "${source.title}": ${reason}`,
+        );
+      }
+    }),
+  );
+}
+
+async function writeAnswer(
+  question: string,
+  sources: ResearchSource[],
+  notes: string[],
+  provider: Provider,
+  model: string,
+  events: ResearchEvents,
+  onSpend: (model: string, usage: TokenUsage) => void,
+): Promise<string> {
+  const sourceList =
+    sources.length > 0
+      ? sources.map((source) => `[${source.id}] ${source.title}`).join("\n")
+      : "No sources were collected.";
+
+  const system = `You are WorkBot's research writer. Answer using ONLY the extracted notes.
+Rules:
+- Put a citation like [1] after every factual sentence or bullet.
+- Do not invent numbers, deadlines, approvals, or policy coverage.
+- If the notes do not contain the answer, say plainly that the available policies do not cover it and tell the user which responsible team or lead to ask.
+- End with a "Sources" list using the provided source numbers and titles.
+- Keep the answer practical and concise.`;
+
+  const user = `Question:
+${question}
+
+Extracted notes:
+${notes.join("\n\n")}
+
+Source list:
+${sourceList}`;
+
+  return complete(
+    provider,
+    { model, system, user, maxTokens: 2000, text: events.text },
+    onSpend,
+  );
+}
+
+export async function research(
+  question: string,
+  provider: Provider,
+  events: ResearchEvents = {},
+  options: ResearchOptions = {},
+): Promise<ResearchResult> {
+  const trimmedQuestion = question.trim();
+  if (!trimmedQuestion) {
+    throw new Error("Research question must not be empty.");
+  }
+
+  const models = resolveModels(provider, options);
+  let modelCalls = 0;
+  const onSpend = (model: string, usage: TokenUsage) => {
+    modelCalls += 1;
+    events.spend?.(model, usage);
+  };
+
+  events.step?.("正在选择资料源");
+  const plan = await createPlan(
+    trimmedQuestion,
+    provider,
+    models.smallModel,
+    onSpend,
+  );
+
+  const plannedSourceCount =
+    plan.policySlugs.length +
+    (process.env.BRAVE_SEARCH_KEY || options.braveApiKey
+      ? plan.searches.length
+      : 0);
+  events.step?.(`正在读取 ${Math.max(plannedSourceCount, 0)} 份资料`);
+
+  const sources = await collectSources(trimmedQuestion, plan, events, options);
+
+  events.step?.("正在提取要点");
+  const notes = await extractSourceNotes(
+    trimmedQuestion,
+    sources,
+    provider,
+    models.largeModel,
+    onSpend,
+  );
+
+  events.step?.("正在写答案");
+  const answer = await writeAnswer(
+    trimmedQuestion,
+    sources,
+    notes,
+    provider,
+    models.largeModel,
+    events,
+    onSpend,
+  );
+
+  return { answer, plan, sources, modelCalls };
+}

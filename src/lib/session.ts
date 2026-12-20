@@ -11,6 +11,12 @@ import {
   type TokenUsage,
   type ToolDeclaration,
 } from "./providers";
+import {
+  research as runResearch,
+  type ResearchEvents,
+  type ResearchOptions,
+  type ResearchResult,
+} from "./research";
 import { toolInputSchema, ToolRegistry } from "./tools";
 
 export interface TurnRecord extends TokenUsage {
@@ -167,6 +173,36 @@ export class Session {
     this.messages.push({ role: "assistant", content: result.text });
 
     return this.record(this.model, result, this.providerName);
+  }
+
+  /**
+   * 跑 Day 7 多步研究链。每次模型调用都通过 record 计入 /cost；
+   * 只有整条链成功并拿到最终答案后，才写入用户问题和答案。
+   */
+  async research(
+    question: string,
+    events: ResearchEvents = {},
+    options: ResearchOptions = {},
+  ): Promise<ResearchResult> {
+    const provider = this.currentProvider;
+
+    const result = await runResearch(
+      question,
+      provider,
+      {
+        ...events,
+        spend: (model, usage) => {
+          this.record(model, usage, this.providerName);
+          events.spend?.(model, usage);
+        },
+      },
+      options,
+    );
+
+    this.messages.push({ role: "user", content: question });
+    this.messages.push({ role: "assistant", content: result.answer });
+
+    return result;
   }
 
   cost(): CostReport {

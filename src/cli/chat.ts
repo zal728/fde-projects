@@ -20,6 +20,7 @@ const HELP = `可用命令：
   /system                     查看当前系统提示词
   /system <新提示词>           替换系统提示词（对下一轮生效）
   /cost                       显示本次会话 token 用量和估算花费
+  /research <问题>            读取内部政策和可选网页资料，生成带引用的研究报告
   /help                       显示本帮助
   /exit                       退出`;
 
@@ -156,6 +157,28 @@ async function main() {
         } else {
           session.setSystem(rest);
           console.log("系统提示词已替换，对下一轮生效。");
+        }
+        break;
+      }
+      case "research": {
+        if (!rest) {
+          console.log("用法：/research <你的问题>");
+          break;
+        }
+
+        console.log();
+        try {
+          await session.research(rest, {
+            step: (message) => console.log(`· ${message}`),
+            text: (chunk) => process.stdout.write(chunk),
+          });
+          process.stdout.write("\n");
+        } catch (error) {
+          process.stdout.write("\n");
+          const message =
+            error instanceof Error ? error.message : String(error);
+          console.error(`[研究失败] ${message}`);
+          console.error("这一轮研究结果没有写入对话历史，可修正问题后重试。");
         }
         break;
       }
