@@ -19,7 +19,38 @@ type RequestRow = Omit<Request, "createdAt"> & {
   createdAt: string | Date;
 };
 
+type CountRow = {
+  count: number | string;
+};
+
+type StatusSummaryRow = CountRow & {
+  total: number | string;
+  open: number | string;
+  in_progress: number | string;
+  done: number | string;
+};
+
 const selectColumns = `id, title, details, team, priority, status, created_at as "createdAt"`;
+
+export type RequestSummary = {
+  total: number;
+  byStatus: Record<RequestStatus, number>;
+  byTeam: Record<Request["team"], number>;
+  byPriority: Record<Request["priority"], number>;
+  latest: Request[];
+};
+
+function toCount(value: number | string | undefined): number {
+  return Number(value ?? 0);
+}
+
+function emptyTeamCounts(): Record<Request["team"], number> {
+  return { operations: 0, finance: 0, support: 0 };
+}
+
+function emptyPriorityCounts(): Record<Request["priority"], number> {
+  return { low: 0, normal: 0, high: 0 };
+}
 
 function toRequest(row: RequestRow): Request {
   return requestSchema.parse({
@@ -78,6 +109,68 @@ export async function listRequests(filters?: {
     params,
   );
   return rows.map(toRequest);
+}
+
+/**
+ * Day 9 生成式看板使用的汇总数据。
+ * 状态统计覆盖全部请求；团队和优先级分布只看仍在 open 的请求。
+ */
+export async function requestSummary(): Promise<RequestSummary> {
+  await io();
+
+  const [statusRows, teamRows, priorityRows, latestRows] = await Promise.all([
+    query<StatusSummaryRow>(`
+      select
+        count(*) as total,
+        count(*) filter (where status = 'open') as open,
+        count(*) filter (where status = 'in_progress') as in_progress,
+        count(*) filter (where status = 'done') as done
+      from requests
+    `),
+    query<{ team: Request["team"] } & CountRow>(`
+      select team, count(*)::int as count
+      from requests
+      where status = 'open'
+      group by team
+    `),
+    query<{ priority: Request["priority"] } & CountRow>(`
+      select priority, count(*)::int as count
+      from requests
+      where status = 'open'
+      group by priority
+    `),
+    query<RequestRow>(
+      `select ${selectColumns}
+       from requests
+       order by created_at desc, ctid desc
+       limit 10`,
+    ),
+  ]);
+
+  const status = statusRows[0];
+  const byTeam = emptyTeamCounts();
+  const byPriority = emptyPriorityCounts();
+
+  for (const row of teamRows) {
+    if (row.team in byTeam) byTeam[row.team] = toCount(row.count);
+  }
+  for (const row of priorityRows) {
+    if (row.priority in byPriority) {
+      byPriority[row.priority] = toCount(row.count);
+    }
+  }
+
+  return {
+    total: toCount(status?.total),
+    byStatus: {
+      open: toCount(status?.open),
+      in_progress: toCount(status?.in_progress),
+      done: toCount(status?.done),
+    },
+    byTeam,
+    byPriority,
+    latest: latestRows.map(toRequest),
+  };
 }
 
 /** 按 id 取单条；非法 UUID 或找不到都返回 null。io() 标记请求期读取。 */

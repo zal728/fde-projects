@@ -6,6 +6,7 @@ import {
   createRequest,
   getRequestById,
   listRequests,
+  requestSummary,
   requestInputSchema,
   statusTransitions,
   updateRequestStatus,
@@ -283,5 +284,53 @@ describe("listRequests 过滤", () => {
 
     const both = await listRequests({ team: "finance", status: "done" });
     expect(both.map((r) => r.title)).toEqual(["fin done"]);
+  });
+});
+
+describe("requestSummary", () => {
+  it("returns zeroed distributions when the table is empty", async () => {
+    const summary = await requestSummary();
+
+    expect(summary).toEqual({
+      total: 0,
+      byStatus: { open: 0, in_progress: 0, done: 0 },
+      byTeam: { operations: 0, finance: 0, support: 0 },
+      byPriority: { low: 0, normal: 0, high: 0 },
+      latest: [],
+    });
+  });
+
+  it("counts all statuses but only open requests in team and priority distributions", async () => {
+    const first = await createRequest({
+      title: "open high ops",
+      team: "operations",
+      priority: "high",
+    });
+    const second = await createRequest({
+      title: "open normal finance",
+      team: "finance",
+      priority: "normal",
+    });
+    const third = await createRequest({
+      title: "done high support",
+      team: "support",
+      priority: "high",
+    });
+
+    expect(first.success && second.success && third.success).toBe(true);
+    if (!third.success) return;
+    await updateRequestStatus(third.request.id, "done");
+
+    const summary = await requestSummary();
+
+    expect(summary.total).toBe(3);
+    expect(summary.byStatus).toEqual({ open: 2, in_progress: 0, done: 1 });
+    expect(summary.byTeam).toEqual({ operations: 1, finance: 1, support: 0 });
+    expect(summary.byPriority).toEqual({ low: 0, normal: 1, high: 1 });
+    expect(summary.latest.map((request) => request.title)).toEqual([
+      "done high support",
+      "open normal finance",
+      "open high ops",
+    ]);
   });
 });
