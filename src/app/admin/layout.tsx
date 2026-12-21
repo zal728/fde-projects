@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 const adminLinks = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/assistant", label: "Assistant" },
   { href: "/admin/settings", label: "Settings" },
 ];
 
