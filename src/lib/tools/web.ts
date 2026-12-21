@@ -14,11 +14,15 @@ export type AddressLookup = (
   hostname: string,
 ) => Promise<{ address: string }[]>;
 
+export type SearchProviderName = "brave" | "serpapi";
+
 export interface WebDeps {
   fetch?: FetchLike;
   lookup?: AddressLookup;
   braveApiKey?: string;
-  /** 测试和独立调用时的短别名；生产注册表统一传 braveApiKey。 */
+  serpApiKey?: string;
+  searchProvider?: SearchProviderName;
+  /** 测试和独立调用时的 Brave 短别名；生产注册表统一传 braveApiKey。 */
   apiKey?: string;
 }
 
@@ -362,6 +366,15 @@ export async function readPage(
   );
 }
 
+export interface SearchResult {
+  title: string;
+  url: string;
+  description: string;
+}
+
+/** @deprecated 使用 SearchResult；保留别名避免研究链类型扩散改名。 */
+export type BraveSearchResult = SearchResult;
+
 interface BraveResultItem {
   title?: string;
   url?: string;
@@ -374,17 +387,79 @@ interface BraveResponse {
   };
 }
 
-export interface BraveSearchResult {
-  title: string;
-  url: string;
-  description: string;
+interface SerpApiResultItem {
+  title?: string;
+  link?: string;
+  snippet?: string;
+}
+
+interface SerpApiResponse {
+  organic_results?: SerpApiResultItem[];
+  error?: string;
+}
+
+interface SearchErrorResponse {
+  error?:
+    | string
+    | {
+        code?: string;
+        detail?: string;
+      };
+}
+
+export interface ResolvedSearchConfig {
+  provider: SearchProviderName;
+  braveApiKey?: string;
+  serpApiKey?: string;
+}
+
+export function resolveSearchConfig(deps: WebDeps = {}): ResolvedSearchConfig {
+  const braveApiKey = (
+    deps.braveApiKey ??
+    deps.apiKey ??
+    process.env.BRAVE_SEARCH_KEY
+  )?.trim();
+  const serpApiKey = (deps.serpApiKey ?? process.env.SERPAPI_API_KEY)?.trim();
+  const requested =
+    deps.searchProvider ?? process.env.SEARCH_PROVIDER?.trim().toLowerCase();
+
+  const provider: SearchProviderName =
+    requested === "serpapi" || requested === "brave"
+      ? requested
+      : braveApiKey
+        ? "brave"
+        : "serpapi";
+
+  return { provider, braveApiKey, serpApiKey };
+}
+
+export function hasSearchApiKey(config: ResolvedSearchConfig): boolean {
+  return config.provider === "serpapi"
+    ? Boolean(config.serpApiKey)
+    : Boolean(config.braveApiKey);
+}
+
+async function readSearchError(response: Response): Promise<{
+  code?: string;
+  message?: string;
+}> {
+  try {
+    const data = (await response.json()) as SearchErrorResponse;
+    if (typeof data.error === "string") return { message: data.error };
+    return {
+      code: data.error?.code,
+      message: data.error?.detail,
+    };
+  } catch {
+    return {};
+  }
 }
 
 /** 返回结构化搜索结果，研究链需要取第一条链接继续抓正文。 */
 export async function searchBrave(
   query: string,
   deps: WebDeps = {},
-): Promise<BraveSearchResult[]> {
+): Promise<SearchResult[]> {
   const apiKey = (deps.braveApiKey ?? deps.apiKey)?.trim();
   if (!apiKey) {
     throw new Error(
@@ -413,20 +488,31 @@ export async function searchBrave(
     );
   }
 
-  if (response.status === 401 || response.status === 403) {
-    throw new Error(
-      "Brave search rejected the API key. Check BRAVE_SEARCH_KEY and its subscription status.",
-    );
-  }
-
-  if (response.status === 429) {
-    throw new Error(
-      "Brave search rate limit reached. Wait a moment and try a broader or fewer search queries.",
-    );
-  }
-
   if (!response.ok) {
-    throw new Error(`Brave search failed with HTTP ${response.status}.`);
+    const errorInfo = await readSearchError(response);
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      errorInfo.code === "SUBSCRIPTION_TOKEN_INVALID"
+    ) {
+      throw new Error(
+        `Brave search rejected the API key. Check BRAVE_SEARCH_KEY and its subscription status.${
+          errorInfo.message ? ` Brave said: ${errorInfo.message}` : ""
+        }`,
+      );
+    }
+
+    if (response.status === 429 || errorInfo.code === "RATE_LIMITED") {
+      throw new Error(
+        "Brave search rate limit reached. Wait a moment and try a broader or fewer search queries.",
+      );
+    }
+
+    throw new Error(
+      `Brave search failed with HTTP ${response.status}.${
+        errorInfo.message ? ` ${errorInfo.message}` : ""
+      }`,
+    );
   }
 
   const data = (await response.json()) as BraveResponse;
@@ -438,11 +524,95 @@ export async function searchBrave(
   }));
 }
 
+export async function searchSerpApi(
+  query: string,
+  deps: WebDeps = {},
+): Promise<SearchResult[]> {
+  const apiKey = deps.serpApiKey?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "Web search is unavailable because SERPAPI_API_KEY is not configured.",
+    );
+  }
+
+  const doFetch = deps.fetch ?? fetch;
+  const url = new URL("https://serpapi.com/search.json");
+  url.searchParams.set("engine", "google");
+  url.searchParams.set("q", query);
+  url.searchParams.set("num", "5");
+  url.searchParams.set("api_key", apiKey);
+
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+  } catch (error) {
+    throw new Error(
+      `SerpApi search network failure: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  if (!response.ok) {
+    const errorInfo = await readSearchError(response);
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(
+        `SerpApi rejected the API key. Check SERPAPI_API_KEY and account quota.${
+          errorInfo.message ? ` SerpApi said: ${errorInfo.message}` : ""
+        }`,
+      );
+    }
+
+    if (response.status === 429) {
+      throw new Error(
+        "SerpApi rate limit or monthly search quota reached. Wait or check your SerpApi plan.",
+      );
+    }
+
+    throw new Error(
+      `SerpApi search failed with HTTP ${response.status}.${
+        errorInfo.message ? ` ${errorInfo.message}` : ""
+      }`,
+    );
+  }
+
+  const data = (await response.json()) as SerpApiResponse;
+  if (data.error) {
+    throw new Error(`SerpApi search failed: ${data.error}`);
+  }
+
+  return (data.organic_results ?? []).slice(0, 5).map((result) => ({
+    title: result.title?.trim() || "Untitled result",
+    url: result.link?.trim() || "",
+    description: result.snippet?.trim() || "No summary available.",
+  }));
+}
+
+export async function searchWebResults(
+  query: string,
+  deps: WebDeps = {},
+): Promise<SearchResult[]> {
+  const config = resolveSearchConfig(deps);
+
+  if (config.provider === "serpapi") {
+    return searchSerpApi(query, {
+      ...deps,
+      serpApiKey: config.serpApiKey,
+    });
+  }
+
+  return searchBrave(query, {
+    ...deps,
+    braveApiKey: config.braveApiKey,
+  });
+}
+
 export async function searchWeb(
   query: string,
   deps: WebDeps = {},
 ): Promise<string> {
-  const results = await searchBrave(query, deps);
+  const results = await searchWebResults(query, deps);
 
   if (results.length === 0) {
     return `No web results found for query "${query}". Try broader keywords.`;

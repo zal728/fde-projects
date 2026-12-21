@@ -5,11 +5,14 @@ import { z } from "zod";
 import { getAllPolicies, getPolicyBySlug } from "./policies";
 import type { Provider, ProviderName, TokenUsage } from "./providers";
 import {
+  hasSearchApiKey,
   readPage as fetchPage,
-  searchBrave,
+  resolveSearchConfig,
+  searchWebResults,
   type AddressLookup,
-  type BraveSearchResult,
   type FetchLike,
+  type SearchProviderName,
+  type SearchResult,
 } from "./tools/web";
 
 export interface ResearchPlan {
@@ -35,10 +38,12 @@ export interface ResearchOptions {
   smallModel?: string;
   largeModel?: string;
   braveApiKey?: string;
+  serpApiKey?: string;
+  searchProvider?: SearchProviderName;
   fetch?: FetchLike;
   lookup?: AddressLookup;
-  // 测试注入：不打真实 Brave/网页。
-  search?: (query: string) => Promise<BraveSearchResult[]>;
+  // 测试注入：不打真实搜索 API/网页。
+  search?: (query: string) => Promise<SearchResult[]>;
   readPage?: (url: string) => Promise<string>;
 }
 
@@ -237,10 +242,14 @@ async function collectSources(
     });
   }
 
-  const apiKey = (options.braveApiKey ?? process.env.BRAVE_SEARCH_KEY)?.trim();
+  const searchConfig = resolveSearchConfig({
+    braveApiKey: options.braveApiKey,
+    serpApiKey: options.serpApiKey,
+    searchProvider: options.searchProvider,
+  });
   const searchQueries = plan.searches.slice(0, 3);
 
-  if (searchQueries.length > 0 && !apiKey) {
+  if (searchQueries.length > 0 && !hasSearchApiKey(searchConfig)) {
     events.step?.("未配置搜索 key，仅使用内部政策");
     return sources.map((source, index) => ({ ...source, id: index + 1 }));
   }
@@ -248,8 +257,8 @@ async function collectSources(
   const search =
     options.search ??
     ((query: string) =>
-      searchBrave(query, {
-        braveApiKey: apiKey,
+      searchWebResults(query, {
+        ...searchConfig,
         fetch: options.fetch,
         lookup: options.lookup,
       }));
@@ -399,11 +408,14 @@ export async function research(
     onSpend,
   );
 
+  const searchConfig = resolveSearchConfig({
+    braveApiKey: options.braveApiKey,
+    serpApiKey: options.serpApiKey,
+    searchProvider: options.searchProvider,
+  });
   const plannedSourceCount =
     plan.policySlugs.length +
-    (process.env.BRAVE_SEARCH_KEY || options.braveApiKey
-      ? plan.searches.length
-      : 0);
+    (hasSearchApiKey(searchConfig) ? plan.searches.length : 0);
   events.step?.(`正在读取 ${Math.max(plannedSourceCount, 0)} 份资料`);
 
   const sources = await collectSources(trimmedQuestion, plan, events, options);

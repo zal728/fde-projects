@@ -4,15 +4,21 @@ import { createToolRegistry, ToolRegistry, toolInputSchema } from "../tools";
 import { calculatorTool } from "./calculator";
 
 describe("ToolRegistry", () => {
-  it("registers web_search only when a Brave key exists", () => {
-    const withoutSearch = createToolRegistry({ braveApiKey: "" });
+  it("registers web_search when Brave or SerpApi is configured", () => {
+    const withoutSearch = createToolRegistry({
+      braveApiKey: "",
+      serpApiKey: "",
+    });
     expect(withoutSearch.names()).toEqual(
       expect.arrayContaining(["calculator", "read_url", "save_note"]),
     );
     expect(withoutSearch.names()).not.toContain("web_search");
 
-    const withSearch = createToolRegistry({ braveApiKey: "brave-test-key" });
-    expect(withSearch.names()).toContain("web_search");
+    const withBrave = createToolRegistry({ braveApiKey: "brave-test-key" });
+    expect(withBrave.names()).toContain("web_search");
+
+    const withSerpApi = createToolRegistry({ serpApiKey: "serp-test-key" });
+    expect(withSerpApi.names()).toContain("web_search");
   });
 
   it("converts Zod input schema to a strict JSON schema without $schema", () => {
@@ -26,7 +32,10 @@ describe("ToolRegistry", () => {
   });
 
   it("returns readable results for unknown tools, invalid input, and success", async () => {
-    const registry = createToolRegistry({ braveApiKey: "" });
+    const registry = createToolRegistry({
+      braveApiKey: "",
+      serpApiKey: "",
+    });
 
     const unknown = await registry.execute("missing_tool", {});
     expect(unknown.ok).toBe(false);

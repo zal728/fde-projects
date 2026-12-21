@@ -5,7 +5,9 @@ import {
   isBlockedIp,
   readLimitedBody,
   readPage,
+  searchSerpApi,
   searchWeb,
+  searchWebResults,
 } from "./web";
 
 const publicLookup = async () => [{ address: "93.184.216.34" }];
@@ -182,5 +184,99 @@ describe("searchWeb", () => {
         fetch: fetchMock as unknown as typeof fetch,
       }),
     ).rejects.toThrow(/rejected the API key/i);
+  });
+
+  it("maps Brave 422 token errors to an API key error", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          error: {
+            code: "SUBSCRIPTION_TOKEN_INVALID",
+            detail: "The provided subscription token is invalid.",
+          },
+        },
+        { status: 422 },
+      ),
+    );
+
+    await expect(
+      searchWeb("query", {
+        braveApiKey: "bad",
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/rejected the API key.*invalid/i);
+  });
+
+  it("requests SerpApi Google results and maps organic_results", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        organic_results: [
+          {
+            title: "Refund policy",
+            link: "https://example.com/refunds",
+            snippet: "Agents can approve $200.",
+          },
+        ],
+      }),
+    );
+
+    const results = await searchSerpApi("refund limit", {
+      serpApiKey: "serp-test-key",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    const [url] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.hostname).toBe("serpapi.com");
+    expect(url.searchParams.get("engine")).toBe("google");
+    expect(url.searchParams.get("q")).toBe("refund limit");
+    expect(url.searchParams.get("num")).toBe("5");
+    expect(url.searchParams.get("api_key")).toBe("serp-test-key");
+    expect(results).toEqual([
+      {
+        title: "Refund policy",
+        url: "https://example.com/refunds",
+        description: "Agents can approve $200.",
+      },
+    ]);
+  });
+
+  it("chooses SerpApi when explicitly selected or only SerpApi key exists", async () => {
+    const braveFetch = vi.fn();
+    const serpFetch = vi.fn(async () => Response.json({ organic_results: [] }));
+
+    await searchWebResults("query", {
+      braveApiKey: "brave-key",
+      serpApiKey: "serp-key",
+      searchProvider: "serpapi",
+      fetch: serpFetch as unknown as typeof fetch,
+    });
+
+    expect(serpFetch).toHaveBeenCalledOnce();
+    const serpUrl = (serpFetch.mock.calls[0] as unknown as [URL])[0];
+    expect(String(serpUrl)).toContain("serpapi.com");
+    expect(braveFetch).not.toHaveBeenCalled();
+
+    const onlySerpFetch = vi.fn(async () =>
+      Response.json({ organic_results: [] }),
+    );
+    await searchWebResults("query", {
+      serpApiKey: "serp-key",
+      fetch: onlySerpFetch as unknown as typeof fetch,
+    });
+    const onlySerpUrl = (onlySerpFetch.mock.calls[0] as unknown as [URL])[0];
+    expect(String(onlySerpUrl)).toContain("serpapi.com");
+  });
+
+  it("surfaces SerpApi error messages", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ error: "Invalid API key." }, { status: 401 }),
+    );
+
+    await expect(
+      searchSerpApi("query", {
+        serpApiKey: "bad",
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/SerpApi rejected the API key.*Invalid API key/i);
   });
 });

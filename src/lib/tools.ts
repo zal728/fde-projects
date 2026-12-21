@@ -5,8 +5,11 @@ import { saveNoteTool } from "./tools/notes";
 import {
   createReadUrlTool,
   createWebSearchTool,
+  hasSearchApiKey,
+  resolveSearchConfig,
   type AddressLookup,
   type FetchLike,
+  type SearchProviderName,
 } from "./tools/web";
 import type { AnyTool, ToolResult } from "./tools/types";
 
@@ -106,22 +109,28 @@ export class ToolRegistry {
 
 export interface CreateToolRegistryOptions {
   braveApiKey?: string;
+  serpApiKey?: string;
+  searchProvider?: SearchProviderName;
   fetch?: FetchLike;
   lookup?: AddressLookup;
 }
 
 /**
  * 一个注册表同时服务 Anthropic/OpenAI。
- * web_search 是可选工具：没有 Brave key 时直接不暴露给模型，避免模型调用必败工具。
+ * web_search 是可选工具：没有配置搜索 key 时不暴露给模型，避免模型调用必败工具。
  */
 export function createToolRegistry(
   options: CreateToolRegistryOptions = {},
 ): ToolRegistry {
-  const braveApiKey = options.braveApiKey ?? process.env.BRAVE_SEARCH_KEY;
+  const searchConfig = resolveSearchConfig({
+    braveApiKey: options.braveApiKey,
+    serpApiKey: options.serpApiKey,
+    searchProvider: options.searchProvider,
+  });
   const webDeps = {
     fetch: options.fetch,
     lookup: options.lookup,
-    braveApiKey,
+    ...searchConfig,
   };
 
   const registry = new ToolRegistry()
@@ -129,7 +138,7 @@ export function createToolRegistry(
     .register(createReadUrlTool(webDeps))
     .register(saveNoteTool);
 
-  if (braveApiKey?.trim()) {
+  if (hasSearchApiKey(searchConfig)) {
     registry.register(createWebSearchTool(webDeps));
   }
 

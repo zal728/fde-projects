@@ -81,6 +81,7 @@ function createScriptedProvider(options: ScriptOptions = {}) {
           smallModel: "small-model",
           largeModel: "large-model",
           braveApiKey: "",
+          serpApiKey: "",
         },
       );
 
@@ -175,6 +176,7 @@ describe("research chain", () => {
         smallModel: "small-model",
         largeModel: "large-model",
         braveApiKey: "",
+        serpApiKey: "",
         search,
       },
     );
@@ -198,6 +200,7 @@ describe("research chain", () => {
         smallModel: "small-model",
         largeModel: "large-model",
         braveApiKey: "",
+        serpApiKey: "",
       },
     );
 
