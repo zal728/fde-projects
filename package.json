@@ -20,14 +20,19 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.126",
+    "@ai-sdk/openai": "^4.0.142",
+    "@ai-sdk/react": "^4.0.212",
     "@anthropic-ai/sdk": "^1.22.0",
     "@base-ui/react": "^1.9.0",
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/typography": "^0.5.20",
+    "ai": "^7.1.16",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "gray-matter": "^4.0.3",
+    "highlight.js": "^11.13.0",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
     "openai": "^7.77.0",
@@ -35,6 +40,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
