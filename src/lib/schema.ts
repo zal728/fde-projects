@@ -20,4 +20,14 @@ export const schema = [
     content text not null,
     created_at timestamptz not null default now()
   )`,
+  `create table if not exists memories (
+    id uuid primary key default gen_random_uuid(),
+    visitor text not null,
+    kind text not null check (kind in ('preference', 'entity', 'case')),
+    text text not null,
+    created_at timestamptz not null default now(),
+    unique (visitor, text)
+  )`,
+  `create index if not exists memories_visitor_created_at_idx
+    on memories (visitor, created_at desc)`,
 ];

@@ -1,10 +1,9 @@
-import { cookies } from "next/headers";
 import { after } from "next/server";
 
 import { posthogKey } from "./config";
+import { visitorId as readVisitorId } from "./visitor";
 
 const POSTHOG_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
-const VISITOR_COOKIE = "visitor";
 
 export type AnalyticsProperties = Record<
   string,
@@ -25,8 +24,7 @@ export async function track(
   const apiKey = posthogKey();
   if (!apiKey) return;
 
-  const distinctId =
-    visitorId ?? (await cookies()).get(VISITOR_COOKIE)?.value ?? "anonymous";
+  const distinctId = visitorId ?? (await readVisitorId()) ?? "anonymous";
 
   after(async () => {
     try {
@@ -52,7 +50,7 @@ export async function track(
  * 因此调用方必须把它放在 Suspense 边界内。
  */
 export async function Track(): Promise<null> {
-  const visitorId = (await cookies()).get(VISITOR_COOKIE)?.value;
-  await track("request_form_viewed", {}, visitorId);
+  const id = await readVisitorId();
+  await track("request_form_viewed", {}, id);
   return null;
 }

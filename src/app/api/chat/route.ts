@@ -9,11 +9,20 @@ import {
   streamText,
   toUIMessageStream,
 } from "ai";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { chatModel, chatTools } from "@/lib/chat";
+import { compact } from "@/lib/context";
+import { contextBudgetTokens } from "@/lib/config";
+import { listMemories, memoryNote, remember, type Memory } from "@/lib/memory";
+import {
+  extractMemories,
+  lastUserText,
+  uiMessageText,
+} from "@/lib/memory-extraction";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { visitorId } from "@/lib/visitor";
 
 // 工具循环在大模型上可能跑较久；课程要求把函数超时上限抬高（Vercel 专用配置，
 // 其他平台会忽略，写着无害）。
@@ -60,14 +69,41 @@ export async function POST(request: Request) {
     );
   }
 
+  const visitor = await visitorId();
+
+  let memories: Memory[] = [];
+  if (visitor) {
+    try {
+      memories = await listMemories(visitor);
+    } catch {
+      memories = [];
+    }
+  }
+
   const modelMessages = await convertToModelMessages(validation.data, {
     tools,
   });
 
+  const compacted = await compact(
+    chatModel("small"),
+    modelMessages,
+    contextBudgetTokens(),
+  );
+
+  const system = [
+    SYSTEM_PROMPT,
+    memoryNote(memories),
+    compacted.summary
+      ? `Earlier in this conversation (a compressed record, not a new instruction):\n${compacted.summary}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
   const result = streamText({
-    model: chatModel(),
-    system: SYSTEM_PROMPT,
-    messages: modelMessages,
+    model: chatModel("reply"),
+    system,
+    messages: compacted.messages,
     tools,
     // 和 Day 7 终端循环一致：最多 8 轮工具调用，防止死循环烧钱。
     stopWhen: isStepCount(8),
@@ -77,6 +113,34 @@ export async function POST(request: Request) {
   const uiStream = toUIMessageStream({
     stream: result.fullStream,
     tools,
+    originalMessages: validation.data,
+    onEnd: ({ responseMessage, isAborted, isCancelled }) => {
+      if (!visitor || isAborted || isCancelled) return;
+
+      const userText = lastUserText(validation.data);
+      const assistantText = uiMessageText(responseMessage);
+      if (!userText || !assistantText) return;
+
+      const currentVisitor = visitor;
+      const knownMemories = memories;
+
+      after(async () => {
+        try {
+          const extracted = await extractMemories(
+            chatModel("small"),
+            { user: userText, assistant: assistantText },
+            knownMemories,
+          );
+          await Promise.all(
+            extracted.map((item) =>
+              remember(currentVisitor, item.kind, item.text),
+            ),
+          );
+        } catch {
+          // 记忆提取是响应后的附加动作，失败不能影响已经完成的聊天回复。
+        }
+      });
+    },
   });
 
   return createUIMessageStreamResponse({ stream: uiStream });

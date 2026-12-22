@@ -38,3 +38,23 @@ export function databaseUrl(): string | undefined {
 export function posthogKey(): string | undefined {
   return process.env.POSTHOG_KEY;
 }
+
+/** 网页聊天主模型覆盖；未配置时由 chat.ts 按厂商选择默认模型。 */
+export function chatModelOverride(): string | undefined {
+  return process.env.CHAT_MODEL?.trim() || undefined;
+}
+
+/** 记忆提取、摘要等后台小模型；兼容复用 Day 7 的 RESEARCH_SMALL_MODEL。 */
+export function chatSmallModelOverride(): string | undefined {
+  return (
+    process.env.CHAT_SMALL_MODEL?.trim() ||
+    process.env.RESEARCH_SMALL_MODEL?.trim() ||
+    undefined
+  );
+}
+
+/** 单次发送给模型的对话历史预算，默认 24000 tokens。 */
+export function contextBudgetTokens(): number {
+  const raw = Number(process.env.CONTEXT_BUDGET_TOKENS);
+  return Number.isFinite(raw) && raw >= 1000 ? Math.floor(raw) : 24_000;
+}

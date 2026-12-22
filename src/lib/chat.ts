@@ -5,6 +5,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { tool, type LanguageModel, type ToolSet } from "ai";
 
+import { chatModelOverride, chatSmallModelOverride } from "./config";
 import { createProvider, type ProviderName } from "./providers";
 import { createToolRegistry } from "./tools";
 
@@ -13,20 +14,25 @@ export function chatProviderName(): ProviderName {
   return process.env.CHAT_PROVIDER === "openai" ? "openai" : "anthropic";
 }
 
-/** 网页聊天用的模型 id：CHAT_MODEL 覆盖优先，否则和终端默认模型保持一致。 */
-export function chatModelId(): string {
-  const override = process.env.CHAT_MODEL?.trim();
-  if (override) return override;
-  return createProvider(chatProviderName()).defaultModel;
+function defaultSmallModelId(providerName: ProviderName): string {
+  return providerName === "openai" ? "gpt-5.4-mini" : "deepseek-flash";
+}
+
+/** 网页聊天模型 id；reply 是主回答模型，small 用于提取记忆和压缩历史。 */
+export function chatModelId(role: "reply" | "small" = "reply"): string {
+  if (role === "small") {
+    return chatSmallModelOverride() ?? defaultSmallModelId(chatProviderName());
+  }
+  return chatModelOverride() ?? createProvider(chatProviderName()).defaultModel;
 }
 
 /**
  * 每次请求现建模型客户端：环境变量在请求时读取，
  * 测试注入和平台启动后注入的 key/baseURL 才能生效（和 config.ts 的原则一致）。
  */
-export function chatModel(): LanguageModel {
+export function chatModel(role: "reply" | "small" = "reply"): LanguageModel {
   const providerName = chatProviderName();
-  const modelId = chatModelId();
+  const modelId = chatModelId(role);
 
   if (providerName === "openai") {
     const openai = createOpenAI({

@@ -15,6 +15,6 @@ describe("SiteHeader", () => {
     expect(html).toContain(">Policies</a>");
     expect(html).toContain('href="/admin"');
     expect(html).toContain(">Admin</a>");
-    expect(html).toContain('href="/admin/settings"');
+    expect(html).toContain('href="/settings"');
   });
 });
