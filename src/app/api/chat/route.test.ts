@@ -1,10 +1,54 @@
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { POST } from "./route";
+const afterState = vi.hoisted(() => ({
+  callback: undefined as undefined | (() => unknown),
+}));
 
-// 不打真实模型：chatModel 换成 SDK 自带的假模型，工具集给空对象。
+const visitorMock = vi.fn();
+const listMemoriesMock = vi.fn();
+const rememberMock = vi.fn();
+const compactMock = vi.fn();
+const extractMemoriesMock = vi.fn();
+
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return {
+    ...actual,
+    after: (callback: () => unknown) => {
+      afterState.callback = callback;
+    },
+  };
+});
+
+vi.mock("@/lib/visitor", () => ({
+  visitorId: () => visitorMock(),
+}));
+
+vi.mock("@/lib/memory", () => ({
+  memoryKinds: ["preference", "entity", "case"],
+  listMemories: (...args: unknown[]) => listMemoriesMock(...args),
+  remember: (...args: unknown[]) => rememberMock(...args),
+  memoryNote: (memories: Array<{ text: string }>) =>
+    memories.length
+      ? `Known memory:\n${memories.map((item) => `- ${item.text}`).join("\n")}`
+      : "",
+}));
+
+vi.mock("@/lib/context", () => ({
+  compact: (...args: unknown[]) => compactMock(...args),
+}));
+
+vi.mock("@/lib/memory-extraction", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/memory-extraction")>();
+  return {
+    ...actual,
+    extractMemories: (...args: unknown[]) => extractMemoriesMock(...args),
+  };
+});
+
 vi.mock("@/lib/chat", () => ({
   chatModel: () =>
     new MockLanguageModelV4({
@@ -35,6 +79,8 @@ vi.mock("@/lib/chat", () => ({
   chatTools: () => ({}),
 }));
 
+import { POST } from "./route";
+
 function jsonRequest(body: unknown): Request {
   return new Request("http://localhost/api/chat", {
     method: "POST",
@@ -50,6 +96,22 @@ const validMessage = {
 };
 
 describe("POST /api/chat", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    afterState.callback = undefined;
+    visitorMock.mockResolvedValue("visitor-1");
+    listMemoriesMock.mockResolvedValue([]);
+    rememberMock.mockResolvedValue(undefined);
+    extractMemoriesMock.mockResolvedValue([]);
+    compactMock.mockImplementation(
+      async (_model: unknown, messages: unknown) => ({
+        messages,
+        summary: "",
+        dropped: [],
+      }),
+    );
+  });
+
   it("缺少 id 的信封返回 400", async () => {
     const response = await POST(jsonRequest({ messages: [validMessage] }));
     expect(response.status).toBe(400);
@@ -79,5 +141,80 @@ describe("POST /api/chat", () => {
 
     const text = await response.text();
     expect(text).toContain("Hello from mock");
+    expect(listMemoriesMock).toHaveBeenCalledWith("visitor-1");
+    expect(compactMock).toHaveBeenCalled();
+  });
+
+  it("回复结束后异步提取并保存新记忆", async () => {
+    listMemoriesMock.mockResolvedValue([
+      {
+        id: "memory-1",
+        kind: "preference",
+        text: "Already known.",
+      },
+    ]);
+    extractMemoriesMock.mockResolvedValue([
+      {
+        kind: "preference",
+        text: "The person prefers short answers.",
+      },
+    ]);
+
+    const response = await POST(
+      jsonRequest({
+        id: "chat-memory",
+        messages: [
+          {
+            id: "user-1",
+            role: "user",
+            parts: [
+              {
+                type: "text",
+                text: "I prefer short answers and I run support.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    await response.text();
+    await Promise.resolve();
+
+    expect(afterState.callback).toBeTypeOf("function");
+    await afterState.callback?.();
+
+    expect(extractMemoriesMock).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        user: "I prefer short answers and I run support.",
+        assistant: "Hello from mock",
+      },
+      [
+        {
+          id: "memory-1",
+          kind: "preference",
+          text: "Already known.",
+        },
+      ],
+    );
+    expect(rememberMock).toHaveBeenCalledWith(
+      "visitor-1",
+      "preference",
+      "The person prefers short answers.",
+    );
+  });
+
+  it("匿名请求不读取或保存记忆", async () => {
+    visitorMock.mockResolvedValue(undefined);
+
+    const response = await POST(
+      jsonRequest({ id: "chat-anon", messages: [validMessage] }),
+    );
+    await response.text();
+
+    expect(response.status).toBe(200);
+    expect(listMemoriesMock).not.toHaveBeenCalled();
+    expect(afterState.callback).toBeUndefined();
   });
 });

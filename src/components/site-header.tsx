@@ -23,7 +23,7 @@ export function SiteHeader() {
           <Link href="/admin" className="hover:text-foreground">
             Admin
           </Link>
-          <Link href="/admin/settings" className="hover:text-foreground">
+          <Link href="/settings" className="hover:text-foreground">
             Settings
           </Link>
         </nav>
