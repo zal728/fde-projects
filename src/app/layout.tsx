@@ -26,6 +26,7 @@ export const metadata: Metadata = {
     "An AI assistant for the operations, finance and support teams that keep a company running.",
 };
 
+/** 全站根布局，负责全局样式、HTML 骨架和公共页面框架。 */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html

@@ -1,7 +1,9 @@
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 
+/** 任意工具调用消息片段。 */
 type AnyToolPart = ToolUIPart | DynamicToolUIPart;
 
+/** 把工具参数或结果格式化成可读 JSON。 */
 function formatValue(value: unknown): string {
   if (value === undefined || value === null || value === "") return "（空）";
   if (typeof value === "string") return value;

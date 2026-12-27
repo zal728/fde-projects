@@ -9,9 +9,12 @@ import {
   subscribe,
 } from "@/lib/conversations";
 
+/** 会话列表需要的会话数据和选择、新建回调。 */
 interface ConversationListProps {
   activeId: string | null;
+  /** 选择一个历史会话。 */
   onSelect: (id: string) => void;
+  /** 新建会话。 */
   onNew: () => void;
 }
 

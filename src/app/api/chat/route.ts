@@ -26,6 +26,7 @@ const envelopeSchema = z.object({
   messages: z.array(z.unknown()).min(1, "messages 至少要有一条消息"),
 });
 
+/** 网页聊天唯一 POST 入口：校验消息、读取记忆、压缩上下文、流式返回并在响应后提取记忆。 */
 export async function POST(request: Request) {
   let rawBody: unknown;
   try {

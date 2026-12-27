@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { Message } from "./message";
 
+/** Chat 组件的会话 id、标题和完成回调等参数。 */
 export interface ChatProps {
   /** 会话 id。不同 id 是完全独立的对话（公开页和后台用不同 id）。 */
   id: string;
@@ -19,6 +20,7 @@ export interface ChatProps {
   placeholder?: string;
 }
 
+/** 网页聊天主组件，负责发送、停止、错误、自动滚动和消息渲染。 */
 export function Chat({
   id,
   initialMessages,
@@ -36,6 +38,7 @@ export function Chat({
     id,
     messages: seedMessages,
     transport,
+    /** 一轮回答完成后的回调。 */
     onFinish: ({ messages: finishedMessages }) => {
       onFinishMessages?.(finishedMessages);
     },
@@ -55,6 +58,7 @@ export function Chat({
     }
   }, [messages, status]);
 
+  /** 根据用户是否在底部决定是否跟随新消息自动滚动。 */
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
@@ -62,6 +66,7 @@ export function Chat({
       el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
 
+  /** 处理输入框发送，兼容中文输入法组合状态。 */
   async function submit() {
     const text = input.trim();
     if (!text || busy) return;

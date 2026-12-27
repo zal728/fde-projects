@@ -16,6 +16,7 @@ export function CodeBlock({
   const preRef = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
 
+  /** 把代码文本复制到剪贴板并显示成功状态。 */
   async function copyCode() {
     const text = preRef.current?.textContent ?? "";
     try {

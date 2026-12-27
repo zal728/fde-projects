@@ -10,6 +10,7 @@ export function Markdown({ children }: { children: string }) {
       <ReactMarkdown
         rehypePlugins={[rehypeHighlight]}
         components={{
+          /** 覆盖 Markdown 原生 pre 标签，交给 CodeBlock 渲染。 */
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
         }}
       >

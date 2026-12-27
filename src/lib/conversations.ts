@@ -3,6 +3,7 @@
 // 保证构建期/首帧 HTML 不包含某个用户的会话 id 或内容。
 import type { UIMessage } from "ai";
 
+/** 浏览器本地保存的一个会话及其消息。 */
 export interface Conversation {
   id: string;
   title: string;
@@ -19,6 +20,7 @@ let cachedRaw: string | null = null;
 let cachedList: Conversation[] = EMPTY_CONVERSATIONS;
 const listeners = new Set<() => void>();
 
+/** 安全访问 localStorage；隐私模式或存储损坏时返回空实现。 */
 function storage(): Storage | null {
   try {
     // 直接读 globalThis：浏览器有原生 localStorage；
@@ -70,6 +72,7 @@ export function upsertIntoList(
   );
 }
 
+/** 读取并解析本地会话列表，损坏时降级为空数组。 */
 function readFromStorage(): Conversation[] {
   const local = storage();
   if (!local) return EMPTY_CONVERSATIONS;
@@ -99,6 +102,7 @@ function readFromStorage(): Conversation[] {
   return cachedList;
 }
 
+/** 把会话列表写入 localStorage，配额失败时不让界面崩溃。 */
 function writeToStorage(list: Conversation[]): void {
   cachedList = list;
   cachedRaw = JSON.stringify(list);
@@ -120,6 +124,7 @@ export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
   if (typeof window !== "undefined") {
+    /** 监听其他标签页触发的 storage 事件。 */
     const onStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY || event.key === null) {
         cachedRaw = null;
@@ -160,6 +165,7 @@ export function upsertConversation(
   return next;
 }
 
+/** 按 id 读取单个会话。 */
 export function getConversation(id: string): Conversation | undefined {
   return readFromStorage().find((conversation) => conversation.id === id);
 }

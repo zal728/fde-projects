@@ -38,11 +38,13 @@ export function ChatWorkspace() {
     conversations.find((conversation) => conversation.id === activeId)
       ?.messages ?? [];
 
+  /** 切换到指定历史会话。 */
   function openConversation(id: string) {
     setNewChatId(null);
     setSelectedId(id);
   }
 
+  /** 创建并切换到一个新会话。 */
   function startNewChat() {
     setSelectedId(null);
     setNewChatId(crypto.randomUUID());

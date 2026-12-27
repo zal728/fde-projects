@@ -57,6 +57,7 @@ export function chatTools(): ToolSet {
     tools[definition.name] = tool({
       description: definition.description,
       inputSchema: definition.input,
+      /** 执行共享工具；失败时把错误交给聊天界面和模型。 */
       execute: async (input) => {
         const result = await registry.execute(definition.name, input);
         if (!result.ok) {
