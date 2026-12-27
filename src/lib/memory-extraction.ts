@@ -14,24 +14,29 @@ const extractionSchema = z.object({
     .max(3),
 });
 
+/** 模型提取出的一条长期记忆。 */
 export type ExtractedMemory = {
   kind: MemoryKind;
   text: string;
 };
 
+/** 一轮用户问题和助手回答。 */
 export type ConversationExchange = {
   user: string;
   assistant: string;
 };
 
+/** 规范化空白和大小写，用于去重。 */
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** 生成记忆去重键。 */
 function dedupeKey(text: string): string {
   return normalize(text).toLowerCase();
 }
 
+/** 判断文本是否非空且长度合法。 */
 function knownText(item: Memory | string): string {
   return typeof item === "string" ? item : item.text;
 }

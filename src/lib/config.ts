@@ -1,3 +1,4 @@
+/** 应用运行时配置形状。 */
 export type AppConfig = {
   env: string;
   commit: string;

@@ -5,6 +5,7 @@ import { visitorId as readVisitorId } from "./visitor";
 
 const POSTHOG_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
 
+/** 埋点事件附带的属性。 */
 export type AnalyticsProperties = Record<
   string,
   string | number | boolean | null

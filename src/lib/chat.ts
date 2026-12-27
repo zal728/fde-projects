@@ -14,6 +14,7 @@ export function chatProviderName(): ProviderName {
   return process.env.CHAT_PROVIDER === "openai" ? "openai" : "anthropic";
 }
 
+/** 返回记忆和摘要等轻量任务的默认模型。 */
 function defaultSmallModelId(providerName: ProviderName): string {
   return providerName === "openai" ? "gpt-5.4-mini" : "deepseek-flash";
 }
@@ -63,6 +64,7 @@ export function chatTools(): ToolSet {
     tools[definition.name] = tool({
       description: definition.description,
       inputSchema: definition.input,
+      /** 执行共享工具；失败时把错误交给聊天界面和模型。 */
       execute: async (input) => {
         const result = await registry.execute(definition.name, input);
         if (!result.ok) {

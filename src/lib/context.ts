@@ -4,11 +4,13 @@ const DEFAULT_BUDGET_TOKENS = 24_000;
 const SUMMARY_INPUT_BUDGET_TOKENS = 24_000;
 const TOOL_VALUE_LIMIT = 500;
 
+/** 不能拆散的一组消息，例如工具调用和对应结果。 */
 type ContextGroup<T> = {
   messages: T[];
   size: number;
 };
 
+/** 判断未知值是否为对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -31,6 +33,7 @@ export function sizeOf(message: unknown): number {
   }
 }
 
+/** 估算一条模型消息的大小。 */
 function messageSize(messages: readonly unknown[]): number {
   return messages.reduce<number>(
     (total, message) => total + sizeOf(message),
@@ -38,6 +41,7 @@ function messageSize(messages: readonly unknown[]): number {
   );
 }
 
+/** 判断消息是否包含工具调用。 */
 function hasToolCall(message: unknown): boolean {
   if (!isRecord(message) || !Array.isArray(message.content)) return false;
   return message.content.some(
@@ -108,11 +112,13 @@ export function fitContext<T>(
   return { kept, dropped };
 }
 
+/** 截断超长字符串。 */
 function capString(value: string, limit: number): string {
   if (value.length <= limit) return value;
   return `${value.slice(0, limit)}…[truncated]`;
 }
 
+/** 限制送给摘要模型的工具参数和结果长度。 */
 function truncateForTranscript(
   value: unknown,
   limit = TOOL_VALUE_LIMIT,
@@ -132,6 +138,7 @@ function truncateForTranscript(
   return value;
 }
 
+/** 把 AI SDK 消息片段转成纯文本。 */
 function partToText(part: unknown): string {
   if (!isRecord(part)) return capString(String(part), TOOL_VALUE_LIMIT);
 
@@ -154,6 +161,7 @@ function partToText(part: unknown): string {
   return JSON.stringify(truncateForTranscript(part));
 }
 
+/** 把一条历史消息转成摘要用的文本行。 */
 function messageToTranscriptLine(message: unknown): string {
   if (!isRecord(message)) return capString(String(message), 2000);
 
@@ -172,6 +180,7 @@ function messageToTranscriptLine(message: unknown): string {
   return `${role}: ${capString(JSON.stringify(content ?? ""), 4000)}`;
 }
 
+/** 生成旧消息摘要输入。 */
 function buildSummaryTranscript(dropped: readonly unknown[]): string {
   const lines = dropped.map(messageToTranscriptLine);
   const selected: string[] = [];

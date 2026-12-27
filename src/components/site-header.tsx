@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+/** 全站顶部导航，提供聊天、看板和设置入口。 */
 export function SiteHeader() {
   return (
     <header className="border-b">

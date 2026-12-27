@@ -23,6 +23,7 @@ const groupLabels: Record<MemoryKind, string> = {
   case: "Cases",
 };
 
+/** 按偏好、实体和案例展示记忆及删除按钮。 */
 export async function MemorySettings() {
   const visitor = await visitorId();
 
@@ -90,6 +91,7 @@ export async function MemorySettings() {
   );
 }
 
+/** 记忆设置页；无访客 cookie 时提示刷新。 */
 export default function SettingsPage() {
   return (
     <main className="mx-auto w-full max-w-3xl px-6 py-10">

@@ -5,8 +5,10 @@ import { query } from "./db";
 
 export const memoryKinds = ["preference", "entity", "case"] as const;
 
+/** 记忆类型：偏好、实体或进行中的案例。 */
 export type MemoryKind = (typeof memoryKinds)[number];
 
+/** 返回给界面或提示词的记忆对象。 */
 export interface Memory {
   id: string;
   visitor: string;
@@ -15,6 +17,7 @@ export interface Memory {
   createdAt: string;
 }
 
+/** 数据库 memories 表行结构。 */
 type MemoryRow = Omit<Memory, "createdAt"> & {
   createdAt: string | Date;
 };
@@ -27,10 +30,12 @@ const kindLabels: Record<MemoryKind, string> = {
   case: "Cases",
 };
 
+/** 清理记忆文本空白并限制长度。 */
 function normalizeText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** 把数据库行转换成记忆对象。 */
 function toMemory(row: MemoryRow): Memory {
   return {
     ...row,
