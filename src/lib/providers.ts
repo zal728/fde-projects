@@ -4,14 +4,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
+/** 支持的模型协议：Anthropic 兼容协议或 OpenAI Responses 协议。 */
 export type ProviderName = "anthropic" | "openai";
+/** 新一代模型使用的推理强度档位。 */
 export type Effort = "low" | "medium" | "high";
 
+/** 发给模型的一条聊天消息，包含角色和文本内容。 */
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
 
+/** 一个可选择模型的名称、能力和价格信息。 */
 export interface ModelInfo {
   id: string;
   label: string;
@@ -23,6 +27,7 @@ export interface ModelInfo {
   acceptsTemperature: boolean;
 }
 
+/** 一次模型请求需要的模型、消息、工具、密钥和回调等参数。 */
 export interface CompletionOptions {
   model: string;
   system: string;
@@ -33,15 +38,18 @@ export interface CompletionOptions {
   stopSequences?: string[];
 }
 
+/** 一次请求消耗的输入、输出和总 token 数。 */
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
 }
 
+/** 所有模型厂商适配层都必须实现的统一接口。 */
 export interface Provider {
   name: ProviderName;
   models: ModelInfo[];
   defaultModel: string;
+  /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
   stream(
     options: CompletionOptions,
     onText: (chunk: string) => void,
@@ -108,16 +116,19 @@ const OPENAI_MODELS: ModelInfo[] = [
   },
 ];
 
+/** 创建 Provider 时可注入的 SDK 客户端或请求依赖，主要方便测试。 */
 export interface ProviderDeps {
   // 只有测试会注入：假 fetch 和假 key。生产环境不传，SDK 自己读环境变量。
   fetch?: typeof fetch;
   apiKey?: string;
 }
 
+/** 创建 Anthropic 协议适配实现，DeepSeek 可通过 baseURL 复用这套协议。 */
 export function anthropic(deps: ProviderDeps = {}): Provider {
   // 第一次真正发请求时才 new SDK。这样切到一个没配 key 的厂商，
   // 不会在“切换”那一刻炸，而是在发消息时被 session 的 try/catch 接住并提示。
   let client: Anthropic | null = null;
+  /** 懒创建 SDK 客户端，确保运行时环境变量和测试注入生效。 */
   const getClient = () => {
     client ??= new Anthropic({
       apiKey: deps.apiKey,
@@ -132,6 +143,7 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
     models: ANTHROPIC_MODELS,
     defaultModel: ANTHROPIC_MODELS[0].id,
 
+    /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
     async stream(options, onText) {
       const sdk = getClient();
 
@@ -175,8 +187,10 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
   };
 }
 
+/** 创建 OpenAI Responses 协议适配实现。 */
 export function openai(deps: ProviderDeps = {}): Provider {
   let client: OpenAI | null = null;
+  /** 懒创建 SDK 客户端，确保运行时环境变量和测试注入生效。 */
   const getClient = () => {
     client ??= new OpenAI({
       apiKey: deps.apiKey,
@@ -191,6 +205,7 @@ export function openai(deps: ProviderDeps = {}): Provider {
     models: OPENAI_MODELS,
     defaultModel: OPENAI_MODELS[0].id,
 
+    /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
     async stream(options, onText) {
       const sdk = getClient();
 
@@ -246,6 +261,7 @@ export function openai(deps: ProviderDeps = {}): Provider {
   };
 }
 
+/** 按厂商名称创建对应的模型 Provider。 */
 export function createProvider(
   name: ProviderName,
   deps?: ProviderDeps,
