@@ -18,9 +18,11 @@ import { workbotCatalog } from "@/lib/catalog";
 import { submitGeneratedRequest } from "@/lib/generated-request-action";
 import { cn } from "cn";
 
+/** json-render 组件运行时的状态、动作和路径上下文。 */
 type GeneratedContext = {
   props?: unknown;
   children?: ReactNode;
+  /** 触发一个预定义动作。 */
   emit?: (event: string) => void;
   bindings?: Record<string, string>;
 };
@@ -50,6 +52,7 @@ const chartColors = [
   "#0891b2",
 ];
 
+/** 把模型字段安全转换成字符串。 */
 function asString(value: unknown, fallback = ""): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") {
@@ -58,20 +61,24 @@ function asString(value: unknown, fallback = ""): string {
   return fallback;
 }
 
+/** 把模型字段安全转换成数字，并限制非法值。 */
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+/** 把模型字段安全转换成数组。 */
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+/** 把模型字段安全转换成对象。 */
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
+/** 图表通用标题和容器。 */
 function ChartFrame({
   title,
   children,
@@ -89,6 +96,7 @@ function ChartFrame({
   );
 }
 
+/** 数据为空时显示的占位状态。 */
 function EmptyState({ text }: { text: unknown }) {
   return (
     <div className="flex h-24 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
@@ -97,6 +105,7 @@ function EmptyState({ text }: { text: unknown }) {
   );
 }
 
+/** 渲染页面根容器。 */
 function PageView({ props, children }: GeneratedContext) {
   const data = asRecord(props);
   return (
@@ -120,12 +129,14 @@ function PageView({ props, children }: GeneratedContext) {
   );
 }
 
+/** 渲染纵向间距布局。 */
 function StackView({ props, children }: GeneratedContext) {
   const gap = asString(asRecord(props).gap, "md");
   const gapClass = gap === "sm" ? "gap-3" : gap === "lg" ? "gap-8" : "gap-5";
   return <div className={cn("flex flex-col", gapClass)}>{children}</div>;
 }
 
+/** 渲染自适应多列网格。 */
 function GridView({ props, children }: GeneratedContext) {
   const columns = asNumber(asRecord(props).columns, 3);
   const columnsClass =
@@ -137,6 +148,7 @@ function GridView({ props, children }: GeneratedContext) {
   return <div className={cn("grid gap-4", columnsClass)}>{children}</div>;
 }
 
+/** 渲染卡片容器。 */
 function CardView({ props, children }: GeneratedContext) {
   const data = asRecord(props);
   return (
@@ -158,6 +170,7 @@ function CardView({ props, children }: GeneratedContext) {
   );
 }
 
+/** 渲染标题。 */
 function HeadingView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const level = asNumber(data.level, 2);
@@ -170,6 +183,7 @@ function HeadingView({ props }: GeneratedContext) {
   return <div className={className}>{asString(data.text)}</div>;
 }
 
+/** 渲染正文文本。 */
 function TextView({ props }: GeneratedContext) {
   const data = asRecord(props);
   return (
@@ -179,6 +193,7 @@ function TextView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染核心指标数字。 */
 function MetricView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const tone = asString(data.tone, "neutral");
@@ -204,6 +219,7 @@ function MetricView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染进度条。 */
 function ProgressView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const value = Math.max(0, Math.min(100, asNumber(data.value)));
@@ -225,6 +241,7 @@ function ProgressView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染状态标签。 */
 function BadgeView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const tone = asString(data.tone, "neutral");
@@ -240,6 +257,7 @@ function BadgeView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染成功、警告或错误提示条。 */
 function AlertView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const tone = asString(data.tone, "neutral");
@@ -261,6 +279,7 @@ function AlertView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染数据表格。 */
 function TableView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const columns = asArray<{ key: string; label: string }>(data.columns);
@@ -303,6 +322,7 @@ function TableView({ props }: GeneratedContext) {
   );
 }
 
+/** 用 SVG/CSS 渲染柱状图。 */
 function BarChartView({ props }: GeneratedContext) {
   const config = asRecord(props);
   const items = asArray<{ label: string; value: number }>(config.data);
@@ -342,6 +362,7 @@ function BarChartView({ props }: GeneratedContext) {
   );
 }
 
+/** 用 SVG 渲染折线图。 */
 function LineChartView({ props }: GeneratedContext) {
   const config = asRecord(props);
   const items = asArray<{ label: string; value: number }>(config.data);
@@ -384,6 +405,7 @@ function LineChartView({ props }: GeneratedContext) {
   );
 }
 
+/** 用 SVG 渲染饼图。 */
 function PieChartView({ props }: GeneratedContext) {
   const config = asRecord(props);
   const items = asArray<{ label: string; value: number }>(config.data);
@@ -437,6 +459,7 @@ function PieChartView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染请求处理时间线。 */
 function TimelineView({ props }: GeneratedContext) {
   const data = asRecord(props);
   const items = asArray<{
@@ -476,6 +499,7 @@ function TimelineView({ props }: GeneratedContext) {
   );
 }
 
+/** 渲染标签页。 */
 function TabsView({ props, children, bindings }: GeneratedContext) {
   const data = asRecord(props);
   const tabs = asArray<{ value: string; label: string }>(data.tabs);
@@ -509,6 +533,7 @@ function TabsView({ props, children, bindings }: GeneratedContext) {
   );
 }
 
+/** 渲染表单容器。 */
 function FormView({ props, children }: GeneratedContext) {
   const data = asRecord(props);
   return (
@@ -531,11 +556,13 @@ function FormView({ props, children }: GeneratedContext) {
   );
 }
 
+/** 渲染单个字段的校验错误。 */
 function FieldError({ message }: { message: unknown }) {
   if (!message) return null;
   return <p className="text-xs text-red-600">{asString(message)}</p>;
 }
 
+/** 渲染文本输入框并绑定表单状态。 */
 function InputView({ props, bindings }: GeneratedContext) {
   const data = asRecord(props);
   const [value, setValue] = useBoundProp<string>(
@@ -556,6 +583,7 @@ function InputView({ props, bindings }: GeneratedContext) {
   );
 }
 
+/** 渲染多行输入框并绑定表单状态。 */
 function TextareaView({ props, bindings }: GeneratedContext) {
   const data = asRecord(props);
   const [value, setValue] = useBoundProp<string>(
@@ -577,6 +605,7 @@ function TextareaView({ props, bindings }: GeneratedContext) {
   );
 }
 
+/** 渲染下拉选择框。 */
 function SelectView({ props, bindings }: GeneratedContext) {
   const data = asRecord(props);
   const options = asArray<{ label: string; value: string }>(data.options);
@@ -606,6 +635,7 @@ function SelectView({ props, bindings }: GeneratedContext) {
   );
 }
 
+/** 渲染勾选框。 */
 function CheckboxView({ props, bindings }: GeneratedContext) {
   const data = asRecord(props);
   const [checked, setChecked] = useBoundProp<boolean>(
@@ -624,6 +654,7 @@ function CheckboxView({ props, bindings }: GeneratedContext) {
   );
 }
 
+/** 渲染按钮并绑定白名单动作。 */
 function ButtonView({ props, emit }: GeneratedContext) {
   const data = asRecord(props);
   const variant = asString(data.variant, "primary");
@@ -674,6 +705,7 @@ export const generatedRegistry = defineRegistry(workbotCatalog, {
     Button: ButtonView,
   },
   actions: {
+    /** 把生成表单桥接到已有请求提交逻辑，并更新提交状态。 */
     submit_request: async (_params, setState, state) => {
       await submitGeneratedRequest(state, (path, value) => {
         setState((previous) => {
@@ -686,8 +718,10 @@ export const generatedRegistry = defineRegistry(workbotCatalog, {
   },
 });
 
+/** 创建生成页面允许执行的动作集合。 */
 function createGeneratedActionHandlers(store: StateStore) {
   return {
+    /** 把生成表单桥接到已有请求提交逻辑，并更新提交状态。 */
     submit_request: async () => {
       await submitGeneratedRequest(store.getSnapshot(), (path, value) => {
         store.set(path, value);
@@ -696,6 +730,7 @@ function createGeneratedActionHandlers(store: StateStore) {
   };
 }
 
+/** 把模型生成的 JSON Spec 映射成真实 React 组件。 */
 export function GeneratedUI({
   spec,
   isStreaming,

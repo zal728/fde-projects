@@ -4,6 +4,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
+/** 标签页容器，管理当前选中的标签。 */
 function Tabs({
   className,
   orientation = "horizontal",
@@ -37,6 +38,7 @@ const tabsListVariants = cva(
   },
 );
 
+/** 标签按钮排列区域。 */
 function TabsList({
   className,
   variant = "default",
@@ -52,6 +54,7 @@ function TabsList({
   );
 }
 
+/** 单个标签按钮。 */
 function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   return (
     <TabsPrimitive.Tab
@@ -68,6 +71,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   );
 }
 
+/** 某个标签对应的内容面板。 */
 function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return (
     <TabsPrimitive.Panel

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { generatedFormDefaults } from "./catalog";
 import { requestInputSchema } from "./request-model";
 
+/** 生成表单的提交中、成功、错误和字段错误状态。 */
 export type GeneratedSubmissionState = {
   status: "idle" | "submitting" | "success" | "error";
   message: string;
@@ -10,14 +11,17 @@ export type GeneratedSubmissionState = {
   fieldErrors?: Record<string, string[]>;
 };
 
+/** 任意 JSON 对象。 */
 type JsonRecord = Record<string, unknown>;
 
+/** 把未知表单值安全转成对象。 */
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as JsonRecord)
     : {};
 }
 
+/** 从校验错误中取出第一个字段错误。 */
 function firstFieldError(
   fieldErrors: Record<string, string[] | undefined>,
   friendlyRequiredMessages = false,

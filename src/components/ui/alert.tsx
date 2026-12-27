@@ -18,6 +18,7 @@ const alertVariants = cva(
   },
 );
 
+/** 通用提示条容器，用于展示成功、警告或错误信息。 */
 function Alert({
   className,
   variant,
@@ -33,6 +34,7 @@ function Alert({
   );
 }
 
+/** 提示条标题。 */
 function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -46,6 +48,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+/** 提示条正文说明。 */
 function AlertDescription({
   className,
   ...props
@@ -62,6 +65,7 @@ function AlertDescription({
   );
 }
 
+/** 提示条右侧的操作区域。 */
 function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div

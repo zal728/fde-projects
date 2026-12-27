@@ -15,14 +15,17 @@ import {
 // 原有 import 路径保持不变：页面与路由继续从 "@/lib/requests" 取类型和常量。
 export * from "./request-model";
 
+/** 数据库中的请求记录。 */
 type RequestRow = Omit<Request, "createdAt"> & {
   createdAt: string | Date;
 };
 
+/** 简单 count 查询结果。 */
 type CountRow = {
   count: number | string;
 };
 
+/** 按状态统计的一行结果。 */
 type StatusSummaryRow = CountRow & {
   total: number | string;
   open: number | string;
@@ -32,6 +35,7 @@ type StatusSummaryRow = CountRow & {
 
 const selectColumns = `id, title, details, team, priority, status, created_at as "createdAt"`;
 
+/** 生成运营看板需要的总数、分布和最新请求。 */
 export type RequestSummary = {
   total: number;
   byStatus: Record<RequestStatus, number>;
@@ -40,18 +44,22 @@ export type RequestSummary = {
   latest: Request[];
 };
 
+/** 把数据库 count 字段转成数字。 */
 function toCount(value: number | string | undefined): number {
   return Number(value ?? 0);
 }
 
+/** 初始化团队分布计数。 */
 function emptyTeamCounts(): Record<Request["team"], number> {
   return { operations: 0, finance: 0, support: 0 };
 }
 
+/** 初始化优先级分布计数。 */
 function emptyPriorityCounts(): Record<Request["priority"], number> {
   return { low: 0, normal: 0, high: 0 };
 }
 
+/** 把数据库行转换成业务请求对象。 */
 function toRequest(row: RequestRow): Request {
   return requestSchema.parse({
     ...row,

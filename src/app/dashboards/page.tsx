@@ -1,6 +1,7 @@
 import { Generator } from "@/components/generator";
 import { SiteHeader } from "@/components/site-header";
 
+/** 生成式运营看板页面。 */
 export default function DashboardsPage() {
   return (
     <div className="min-h-screen bg-background">

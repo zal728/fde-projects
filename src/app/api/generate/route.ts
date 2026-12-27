@@ -17,6 +17,7 @@ const generateRequestBodySchema = z.object({
     .optional(),
 });
 
+/** 从请求体或上一版上下文中取出当前页面 Spec。 */
 function extractCurrentSpec(body: {
   currentSpec?: unknown;
   context?: { previousSpec?: unknown };
@@ -28,6 +29,7 @@ function extractCurrentSpec(body: {
   return null;
 }
 
+/** 生成式 UI 接口：注入组件目录和真实请求统计，流式返回页面 JSON Patch。 */
 export async function POST(request: Request): Promise<Response> {
   let rawBody: unknown;
   try {

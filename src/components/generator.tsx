@@ -30,6 +30,7 @@ const refinements = [
   "Make the form description shorter and keep the layout compact.",
 ] as const;
 
+/** 生成式运营界面工作台，提供示例提示、修改输入框和实时预览。 */
 export function Generator() {
   const [prompt, setPrompt] = useState<string>(scenarios[0].prompt);
   const [followUp, setFollowUp] = useState("");
@@ -37,6 +38,7 @@ export function Generator() {
     api: "/api/generate",
   });
 
+  /** 根据示例或用户描述生成第一版页面。 */
   function submitPrompt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = prompt.trim();
@@ -44,6 +46,7 @@ export function Generator() {
     void send(text);
   }
 
+  /** 携带当前 Spec 提交修改要求，让模型输出增量更新。 */
   function submitFollowUp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = followUp.trim();

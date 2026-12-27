@@ -3,6 +3,7 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import { cn } from "cn";
 
+/** 进度条组件，自动把数值限制在 0 到 100。 */
 function Progress({
   className,
   children,
@@ -24,6 +25,7 @@ function Progress({
   );
 }
 
+/** 进度条背景轨道。 */
 function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
   return (
     <ProgressPrimitive.Track
@@ -37,6 +39,7 @@ function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
   );
 }
 
+/** 表示当前完成比例的填充条。 */
 function ProgressIndicator({
   className,
   ...props
@@ -50,6 +53,7 @@ function ProgressIndicator({
   );
 }
 
+/** 进度条文字标签。 */
 function ProgressLabel({ className, ...props }: ProgressPrimitive.Label.Props) {
   return (
     <ProgressPrimitive.Label
@@ -60,6 +64,7 @@ function ProgressLabel({ className, ...props }: ProgressPrimitive.Label.Props) {
   );
 }
 
+/** 进度百分比数值。 */
 function ProgressValue({ className, ...props }: ProgressPrimitive.Value.Props) {
   return (
     <ProgressPrimitive.Value
