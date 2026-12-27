@@ -19,11 +19,13 @@ import {
 } from "./research";
 import { toolInputSchema, ToolRegistry } from "./tools";
 
+/** 一轮对话的消息、token、费用和时间记录。 */
 export interface TurnRecord extends TokenUsage {
   provider: ProviderName;
   model: string;
 }
 
+/** 创建会话时的模型、系统提示词和工具等初始设置。 */
 export interface SessionSettings {
   maxTokens: number;
   effort?: Effort;
@@ -31,6 +33,7 @@ export interface SessionSettings {
   maxToolRounds?: number;
 }
 
+/** 汇总后的 token、费用和未定价模型列表。 */
 export interface CostReport {
   inputTokens: number;
   outputTokens: number;
@@ -40,6 +43,7 @@ export interface CostReport {
   unpriced: string[];
 }
 
+/** Session 的可注入依赖。 */
 export interface SessionOptions {
   provider: ProviderName;
   model?: string;
@@ -50,11 +54,15 @@ export interface SessionOptions {
   providerFactory?: (name: ProviderName) => Provider;
 }
 
+/** 终端发送消息时可监听的流式和工具事件。 */
 export type SessionSendEvents = StreamEvents;
+/** 对外暴露的发送事件类型。 */
 export type SendEvents = ((chunk: string) => void) | SessionSendEvents;
 
+/** 默认使用真实模型 SDK 创建 Provider。 */
 const defaultFactory = (name: ProviderName): Provider => createProvider(name);
 
+/** 终端会话状态中心，负责历史、模型切换、用量、工具和研究链。 */
 export class Session {
   providerName: ProviderName;
   model: string;
@@ -67,6 +75,7 @@ export class Session {
   private factory: (name: ProviderName) => Provider;
   private providers = new Map<ProviderName, Provider>();
 
+  /** 创建并初始化当前对象。 */
   constructor(options: SessionOptions) {
     this.factory = options.providerFactory ?? defaultFactory;
     this.providerName = options.provider;
@@ -107,6 +116,7 @@ export class Session {
     return { provider: this.providerName, model: this.model };
   }
 
+  /** 更新系统提示词。 */
   setSystem(text: string): void {
     this.systemPrompt = text;
   }
@@ -127,6 +137,7 @@ export class Session {
     return turn;
   }
 
+  /** 从工具注册表生成模型能理解的工具说明。 */
   private buildToolDeclarations(): ToolDeclaration[] | undefined {
     if (!this.toolRegistry) return undefined;
 
@@ -140,6 +151,7 @@ export class Session {
     }));
   }
 
+  /** 发送一轮普通对话；只有整轮成功后才把问答写入历史。 */
   async send(text: string, events: SendEvents = {}): Promise<TurnRecord> {
     const streamEvents: SessionSendEvents =
       typeof events === "function" ? { text: events } : events;
@@ -191,6 +203,7 @@ export class Session {
       provider,
       {
         ...events,
+        /** 记录研究链或工具链内部的一次模型花费。 */
         spend: (model, usage) => {
           this.record(model, usage, this.providerName);
           events.spend?.(model, usage);
@@ -205,6 +218,7 @@ export class Session {
     return result;
   }
 
+  /** 汇总当前会话的 token 和估算费用。 */
   cost(): CostReport {
     let inputTokens = 0;
     let outputTokens = 0;

@@ -15,11 +15,13 @@ import {
   type SearchResult,
 } from "./tools/web";
 
+/** 研究链第一步生成的内部资料和搜索计划。 */
 export interface ResearchPlan {
   policySlugs: string[];
   searches: string[];
 }
 
+/** 一个已收集的政策或网页来源。 */
 export interface ResearchSource {
   id: number;
   kind: "policy" | "web";
@@ -28,12 +30,17 @@ export interface ResearchSource {
   url?: string;
 }
 
+/** 研究链向终端或界面汇报进度的回调。 */
 export interface ResearchEvents {
+  /** 汇报当前研究步骤。 */
   step?: (message: string) => void;
+  /** 输出研究过程中的文本。 */
   text?: (delta: string) => void;
+  /** 记录研究链内部小模型调用费用。 */
   spend?: (model: string, usage: TokenUsage) => void;
 }
 
+/** 运行研究链时可注入的搜索、读网页和模型调用函数。 */
 export interface ResearchOptions {
   smallModel?: string;
   largeModel?: string;
@@ -44,9 +51,11 @@ export interface ResearchOptions {
   lookup?: AddressLookup;
   // 测试注入：不打真实搜索 API/网页。
   search?: (query: string) => Promise<SearchResult[]>;
+  /** 读取网页正文的函数。 */
   readPage?: (url: string) => Promise<string>;
 }
 
+/** 研究链最终答案、来源和花费。 */
 export interface ResearchResult {
   answer: string;
   plan: ResearchPlan;
@@ -59,9 +68,11 @@ const planSchema = z.object({
   searches: z.array(z.string().trim().min(1)).max(3),
 });
 
+/** 解析并校验后的研究计划。 */
 type ParsedPlan =
   { ok: true; plan: ResearchPlan } | { ok: false; error: string };
 
+/** 返回研究链默认的小模型和写作模型。 */
 function defaultModels(providerName: ProviderName): {
   smallModel: string;
   largeModel: string;
@@ -72,6 +83,7 @@ function defaultModels(providerName: ProviderName): {
   return { smallModel: "deepseek-flash", largeModel: "deepseek-v4-pro" };
 }
 
+/** 用环境变量覆盖计划模型和写作模型。 */
 function resolveModels(
   provider: Provider,
   options: ResearchOptions,
@@ -89,6 +101,7 @@ function resolveModels(
   };
 }
 
+/** 从模型输出中提取 JSON 对象，兼容额外说明文字。 */
 function extractJsonObject(raw: string): string {
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced?.[1] ?? raw;
@@ -101,6 +114,7 @@ function extractJsonObject(raw: string): string {
   return candidate.trim();
 }
 
+/** 校验研究计划；失败时把错误返回给模型修正。 */
 function parsePlan(raw: string): ParsedPlan {
   let json: unknown;
   try {
@@ -128,14 +142,17 @@ function parsePlan(raw: string): ParsedPlan {
   };
 }
 
+/** 研究链内部一次性模型调用的参数。 */
 interface ModelCallOptions {
   model: string;
   system: string;
   user: string;
   maxTokens?: number;
+  /** 输出研究过程中的文本。 */
   text?: (delta: string) => void;
 }
 
+/** 调用模型并取得完整文本结果。 */
 async function complete(
   provider: Provider,
   call: ModelCallOptions,
@@ -159,6 +176,7 @@ async function complete(
   return result.text.trim();
 }
 
+/** 生成“选择政策和搜索词”的计划提示词。 */
 function buildPlanPrompt(question: string): { system: string; user: string } {
   const catalog = getAllPolicies()
     .map((policy) => `- ${policy.slug}: ${policy.title}`)
@@ -181,6 +199,7 @@ ${catalog}`;
   return { system, user };
 }
 
+/** 让小模型生成结构化研究计划。 */
 async function createPlan(
   question: string,
   provider: Provider,
@@ -221,6 +240,7 @@ Return one corrected JSON object only. Do not include markdown.`;
   );
 }
 
+/** 读取内部政策和网页；网页失败时降级使用搜索摘要。 */
 async function collectSources(
   question: string,
   plan: ResearchPlan,
@@ -305,6 +325,7 @@ async function collectSources(
   return sources.map((source, index) => ({ ...source, id: index + 1 }));
 }
 
+/** 针对每个来源提取带编号的相关要点。 */
 async function extractSourceNotes(
   question: string,
   sources: ResearchSource[],
@@ -343,6 +364,7 @@ ${source.content}`;
   );
 }
 
+/** 让写作模型只依据提取要点生成带引用的答案。 */
 async function writeAnswer(
   question: string,
   sources: ResearchSource[],
@@ -382,6 +404,7 @@ ${sourceList}`;
   );
 }
 
+/** 执行计划、收集、提取和写作四步研究链。 */
 export async function research(
   question: string,
   provider: Provider,
@@ -395,6 +418,7 @@ export async function research(
 
   const models = resolveModels(provider, options);
   let modelCalls = 0;
+  /** 把内部模型调用费用汇报给 Session。 */
   const onSpend = (model: string, usage: TokenUsage) => {
     modelCalls += 1;
     events.spend?.(model, usage);

@@ -6,14 +6,18 @@ import OpenAI from "openai";
 
 import type { ToolResult } from "./tools/types";
 
+/** 支持的模型协议：Anthropic 兼容协议或 OpenAI Responses 协议。 */
 export type ProviderName = "anthropic" | "openai";
+/** 新一代模型使用的推理强度档位。 */
 export type Effort = "low" | "medium" | "high";
 
+/** 发给模型的一条聊天消息，包含角色和文本内容。 */
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
 
+/** 一个可选择模型的名称、能力和价格信息。 */
 export interface ModelInfo {
   id: string;
   label: string;
@@ -32,18 +36,21 @@ export interface ToolDeclaration {
   inputSchema: Record<string, unknown>;
 }
 
+/** 工具开始执行时传给界面的信息。 */
 export interface ToolStartInfo {
   id?: string;
   name: string;
   input: unknown;
 }
 
+/** 一次工具调用的名称、参数和执行结果。 */
 export interface ToolCallInfo extends ToolStartInfo {
   id: string;
   output: string;
   isError: boolean;
 }
 
+/** 模型流式输出过程中可以监听的事件集合。 */
 export interface StreamEvents {
   /** 模型文本增量，包含调用工具前的说明和最终回答。 */
   text?: (chunk: string) => void;
@@ -53,8 +60,10 @@ export interface StreamEvents {
   tool?: (call: ToolCallInfo) => void;
 }
 
+/** 本地工具执行函数的统一形状。 */
 export type RunTool = (name: string, input: unknown) => Promise<ToolResult>;
 
+/** 一次模型请求需要的模型、消息、工具、密钥和回调等参数。 */
 export interface CompletionOptions {
   model: string;
   system: string;
@@ -69,26 +78,31 @@ export interface CompletionOptions {
   maxToolRounds?: number;
 }
 
+/** 一次请求消耗的输入、输出和总 token 数。 */
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
 }
 
+/** 模型整轮结束后的最终文本、用量和工具调用记录。 */
 export interface StreamResult extends TokenUsage {
   /** 最后一轮模型文本；中间“我先查一下”不会被 Session 当成最终答案落库。 */
   text: string;
 }
 
+/** 所有模型厂商适配层都必须实现的统一接口。 */
 export interface Provider {
   name: ProviderName;
   models: ModelInfo[];
   defaultModel: string;
+  /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
   stream(
     options: CompletionOptions,
     events?: StreamEvents,
   ): Promise<StreamResult>;
 }
 
+/** 工具循环中等待执行的一次模型调用。 */
 interface PendingToolCall {
   id: string;
   name: string;
@@ -155,16 +169,19 @@ const OPENAI_MODELS: ModelInfo[] = [
   },
 ];
 
+/** 创建 Provider 时可注入的 SDK 客户端或请求依赖，主要方便测试。 */
 export interface ProviderDeps {
   // 只有测试会注入：假 fetch 和假 key。生产环境不传，SDK 自己读环境变量。
   fetch?: typeof fetch;
   apiKey?: string;
 }
 
+/** 判断未知值是不是普通对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 在工具轮数接近上限时，提醒模型基于已有结果作答。 */
 function toolBudgetSystemPrompt(system: string, reachedLimit: boolean): string {
   if (!reachedLimit) return system;
   return `${system}\n\nThe tool-call budget has been reached. Do not request more tools. Answer now using the tool results already available, and say plainly if something could not be completed.`;
@@ -208,6 +225,7 @@ async function executeToolCalls(
   );
 }
 
+/** 从 Anthropic 协议响应中取出工具调用块。 */
 function extractAnthropicToolCalls(finalMessage: unknown): PendingToolCall[] {
   if (!isRecord(finalMessage) || !Array.isArray(finalMessage.content))
     return [];
@@ -224,6 +242,7 @@ function extractAnthropicToolCalls(finalMessage: unknown): PendingToolCall[] {
   }));
 }
 
+/** 检查 Anthropic 工具 JSON 是否因输出截断而不完整；不完整时不执行工具。 */
 function assertCompleteAnthropicCalls(calls: PendingToolCall[]): void {
   const incomplete = calls.some(
     (call) => !call.id || !call.name || !isRecord(call.input),
@@ -236,6 +255,7 @@ function assertCompleteAnthropicCalls(calls: PendingToolCall[]): void {
   }
 }
 
+/** 从 OpenAI Responses 输出中取出函数调用。 */
 function extractOpenAIFunctionCalls(output: unknown[]): PendingToolCall[] {
   return output
     .filter(
@@ -250,10 +270,12 @@ function extractOpenAIFunctionCalls(output: unknown[]): PendingToolCall[] {
     }));
 }
 
+/** 创建 Anthropic 协议适配实现，DeepSeek 可通过 baseURL 复用这套协议。 */
 export function anthropic(deps: ProviderDeps = {}): Provider {
   // 第一次真正发请求时才 new SDK。这样切到一个没配 key 的厂商，
   // 不会在“切换”那一刻炸，而是在发消息时被 session 的 try/catch 接住并提示。
   let client: Anthropic | null = null;
+  /** 懒创建 SDK 客户端，确保运行时环境变量和测试注入生效。 */
   const getClient = () => {
     client ??= new Anthropic({
       apiKey: deps.apiKey,
@@ -268,6 +290,7 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
     models: ANTHROPIC_MODELS,
     defaultModel: ANTHROPIC_MODELS[0].id,
 
+    /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
     async stream(options, events = {}) {
       const sdk = getClient();
       const maxToolRounds = options.maxToolRounds ?? 8;
@@ -388,8 +411,10 @@ export function anthropic(deps: ProviderDeps = {}): Provider {
   };
 }
 
+/** 创建 OpenAI Responses 协议适配实现。 */
 export function openai(deps: ProviderDeps = {}): Provider {
   let client: OpenAI | null = null;
+  /** 懒创建 SDK 客户端，确保运行时环境变量和测试注入生效。 */
   const getClient = () => {
     client ??= new OpenAI({
       apiKey: deps.apiKey,
@@ -404,6 +429,7 @@ export function openai(deps: ProviderDeps = {}): Provider {
     models: OPENAI_MODELS,
     defaultModel: OPENAI_MODELS[0].id,
 
+    /** 发起一次流式模型请求，并把文本、工具事件和最终结果通过回调返回。 */
     async stream(options, events = {}) {
       const sdk = getClient();
       const maxToolRounds = options.maxToolRounds ?? 8;
@@ -582,6 +608,7 @@ export function openai(deps: ProviderDeps = {}): Provider {
   };
 }
 
+/** 按厂商名称创建对应的模型 Provider。 */
 export function createProvider(
   name: ProviderName,
   deps?: ProviderDeps,

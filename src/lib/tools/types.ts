@@ -11,6 +11,7 @@ export interface Tool<I = unknown> {
   name: string;
   description: string;
   input: ZodType<I>;
+  /** 工具真正执行的本地函数。 */
   run: (input: I) => Promise<string> | string;
 }
 

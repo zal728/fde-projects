@@ -9,13 +9,17 @@ const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 512 * 1024;
 const MAX_TEXT_CHARS = 8000;
 
+/** 可替换的 fetch 函数类型，方便测试网络请求。 */
 export type FetchLike = typeof fetch;
+/** DNS 解析函数类型。 */
 export type AddressLookup = (
   hostname: string,
 ) => Promise<{ address: string }[]>;
 
+/** 支持的搜索服务名称。 */
 export type SearchProviderName = "brave" | "serpapi";
 
+/** 网页工具可注入的网络、DNS 和搜索配置。 */
 export interface WebDeps {
   fetch?: FetchLike;
   lookup?: AddressLookup;
@@ -26,11 +30,13 @@ export interface WebDeps {
   apiKey?: string;
 }
 
+/** 使用 Node.js 默认 DNS 解析。 */
 const defaultLookup: AddressLookup = async (hostname) => {
   const records = await dnsLookup(hostname, { all: true });
   return records.map((record) => ({ address: record.address }));
 };
 
+/** 判断 IPv4 地址是否属于回环、私网或链路本地等禁止访问范围。 */
 function isBlockedIPv4(address: string): boolean {
   const parts = address.split(".");
   if (parts.length !== 4) return false;
@@ -56,6 +62,7 @@ function isBlockedIPv4(address: string): boolean {
   );
 }
 
+/** 判断 IPv6 地址是否属于本地或内网范围。 */
 function isBlockedIPv6(address: string): boolean {
   const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
 
@@ -75,6 +82,7 @@ function isBlockedIPv6(address: string): boolean {
   return false;
 }
 
+/** 统一判断 IP 是否禁止访问。 */
 export function isBlockedIp(address: string): boolean {
   const ipVersion = net.isIP(address);
   if (ipVersion === 4) return isBlockedIPv4(address);
@@ -82,6 +90,7 @@ export function isBlockedIp(address: string): boolean {
   return false;
 }
 
+/** 统一主机名大小写并去掉末尾点。 */
 function normalizeHostname(hostname: string): string {
   return hostname
     .replace(/^\[|\]$/g, "")
@@ -89,6 +98,7 @@ function normalizeHostname(hostname: string): string {
     .toLowerCase();
 }
 
+/** 确认 URL 是公网 http/https 地址，并在 DNS 解析后再次检查 IP。 */
 export async function assertPublicUrl(
   rawUrl: string,
   lookup: AddressLookup = defaultLookup,
@@ -169,6 +179,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   rdquo: "”",
 };
 
+/** 把 HTML 实体还原成普通字符。 */
 export function decodeHtmlEntities(text: string): string {
   return text.replace(
     /&(#x?[0-9a-f]+|[a-z][a-z0-9]*);/gi,
@@ -194,6 +205,7 @@ export function decodeHtmlEntities(text: string): string {
   );
 }
 
+/** 去掉脚本、标签和多余空白，提取网页正文。 */
 export function htmlToText(html: string): string {
   let text = html;
 
@@ -216,6 +228,7 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+/** 按最大字节数读取响应体，避免下载超大文件。 */
 export async function readLimitedBody(
   response: Response,
   maxBytes: number = MAX_BODY_BYTES,
@@ -255,10 +268,12 @@ export async function readLimitedBody(
   return { bytes: Buffer.concat(chunks, totalBytes), truncated };
 }
 
+/** 只允许读取 HTML、文本和 JSON 等文本响应。 */
 function isReadableContentType(contentType: string): boolean {
   return /text\/|html|xml|json|javascript|ecmascript/i.test(contentType);
 }
 
+/** 安全抓取网页：逐跳检查重定向、限制类型和大小，并提取正文。 */
 export async function readPage(
   rawUrl: string,
   deps: WebDeps = {},
@@ -366,6 +381,7 @@ export async function readPage(
   );
 }
 
+/** 统一后的单条搜索结果。 */
 export interface SearchResult {
   title: string;
   url: string;
@@ -375,29 +391,34 @@ export interface SearchResult {
 /** @deprecated 使用 SearchResult；保留别名避免研究链类型扩散改名。 */
 export type BraveSearchResult = SearchResult;
 
+/** Brave 单条搜索结果字段。 */
 interface BraveResultItem {
   title?: string;
   url?: string;
   description?: string;
 }
 
+/** Brave 搜索接口响应。 */
 interface BraveResponse {
   web?: {
     results?: BraveResultItem[];
   };
 }
 
+/** SerpApi 单条自然搜索结果字段。 */
 interface SerpApiResultItem {
   title?: string;
   link?: string;
   snippet?: string;
 }
 
+/** SerpApi 搜索接口响应。 */
 interface SerpApiResponse {
   organic_results?: SerpApiResultItem[];
   error?: string;
 }
 
+/** 搜索接口常见错误字段。 */
 interface SearchErrorResponse {
   error?:
     | string
@@ -407,12 +428,14 @@ interface SearchErrorResponse {
       };
 }
 
+/** 实际生效的搜索 provider 和密钥配置。 */
 export interface ResolvedSearchConfig {
   provider: SearchProviderName;
   braveApiKey?: string;
   serpApiKey?: string;
 }
 
+/** 根据环境变量决定使用 Brave 还是 SerpApi。 */
 export function resolveSearchConfig(deps: WebDeps = {}): ResolvedSearchConfig {
   const braveApiKey = (
     deps.braveApiKey ??
@@ -433,12 +456,14 @@ export function resolveSearchConfig(deps: WebDeps = {}): ResolvedSearchConfig {
   return { provider, braveApiKey, serpApiKey };
 }
 
+/** 判断是否至少配置了一个可用搜索密钥。 */
 export function hasSearchApiKey(config: ResolvedSearchConfig): boolean {
   return config.provider === "serpapi"
     ? Boolean(config.serpApiKey)
     : Boolean(config.braveApiKey);
 }
 
+/** 把搜索服务的 401、429、配额等错误转成可读提示。 */
 async function readSearchError(response: Response): Promise<{
   code?: string;
   message?: string;
@@ -524,6 +549,7 @@ export async function searchBrave(
   }));
 }
 
+/** 调用 SerpApi 搜索并映射成统一结果。 */
 export async function searchSerpApi(
   query: string,
   deps: WebDeps = {},
@@ -589,6 +615,7 @@ export async function searchSerpApi(
   }));
 }
 
+/** 按当前配置选择搜索服务并执行搜索。 */
 export async function searchWebResults(
   query: string,
   deps: WebDeps = {},
@@ -608,6 +635,7 @@ export async function searchWebResults(
   });
 }
 
+/** 网页搜索工具入口，返回模型容易引用的结果列表。 */
 export async function searchWeb(
   query: string,
   deps: WebDeps = {},
@@ -625,6 +653,7 @@ export async function searchWeb(
     .join("\n\n");
 }
 
+/** 创建 read_url 工具。 */
 export const createReadUrlTool = (deps: WebDeps = {}) =>
   tool({
     name: "read_url",
@@ -633,11 +662,13 @@ export const createReadUrlTool = (deps: WebDeps = {}) =>
     input: z.object({
       url: z.string().trim().min(1, "url is required"),
     }),
+    /** 执行这个工具。 */
     run({ url }) {
       return readPage(url, deps);
     },
   });
 
+/** 创建 web_search 工具。 */
 export const createWebSearchTool = (deps: WebDeps = {}) =>
   tool({
     name: "web_search",
@@ -646,6 +677,7 @@ export const createWebSearchTool = (deps: WebDeps = {}) =>
     input: z.object({
       query: z.string().trim().min(1, "query is required"),
     }),
+    /** 执行这个工具。 */
     run({ query }) {
       return searchWeb(query, deps);
     },

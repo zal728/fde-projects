@@ -24,6 +24,7 @@ const HELP = `可用命令：
   /help                       显示本帮助
   /exit                       退出`;
 
+/** 把命令行里的推理强度参数转换成模型支持的 low/medium/high。 */
 function parseEffort(value?: string): Effort | undefined {
   if (!value) return undefined;
   if (value === "low" || value === "medium" || value === "high") return value;
@@ -33,6 +34,7 @@ function parseEffort(value?: string): Effort | undefined {
   return undefined;
 }
 
+/** 识别用户选择的模型协议；填错时给出可选项。 */
 function parseProvider(value: string): ProviderName {
   if (value === "openai" || value === "anthropic") return value;
   console.error(
@@ -41,6 +43,7 @@ function parseProvider(value: string): ProviderName {
   return "anthropic";
 }
 
+/** 终端聊天入口：解析启动参数、连接会话、读取输入并处理斜杠命令。 */
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -87,6 +90,7 @@ async function main() {
 
   let shouldExit = false;
 
+  /** 打印当前可用模型和默认模型。 */
   const printModels = () => {
     for (const name of ["anthropic", "openai"] as ProviderName[]) {
       // 只取模型清单，不创建 SDK 客户端（不会因为缺 key 报错）。
@@ -105,6 +109,7 @@ async function main() {
     console.log(`当前：${session.providerName} ${session.model}`);
   };
 
+  /** 打印本轮累计 token、估算费用和尚未定价的模型。 */
   const printCost = () => {
     const c = session.cost();
     const money =
@@ -115,6 +120,7 @@ async function main() {
     }
   };
 
+  /** 处理 /model、/system、/cost、/research 等终端命令。 */
   const handleCommand = async (line: string): Promise<void> => {
     const match = line.match(/^\/(\w+)\s*([\s\S]*)$/);
     const cmd = match?.[1] ?? line.slice(1);
@@ -169,7 +175,9 @@ async function main() {
         console.log();
         try {
           await session.research(rest, {
+            /** 把研究链当前进行到的步骤打印到终端。 */
             step: (message) => console.log(`· ${message}`),
+            /** 输出模型流式文本片段。 */
             text: (chunk) => process.stdout.write(chunk),
           });
           process.stdout.write("\n");
@@ -201,15 +209,18 @@ async function main() {
         let printedText = false;
         try {
           await session.send(line, {
+            /** 输出模型流式文本片段。 */
             text: (chunk) => {
               printedText = true;
               process.stdout.write(chunk);
             },
+            /** 在终端显示模型开始调用的工具和截断后的参数。 */
             toolStart: (call) => {
               if (printedText) process.stdout.write("\n");
               console.log(formatToolStart(call, isTTY));
               printedText = false;
             },
+            /** 在终端显示工具执行成功或失败的结果。 */
             tool: (call) => {
               if (call.isError) {
                 console.error(formatToolError(call, isTTY));

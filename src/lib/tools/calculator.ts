@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { tool } from "./types";
 
+/** 计算器词法分析后的数字、运算符或括号标记。 */
 type Token =
   | { type: "number"; value: number }
   | { type: "operator"; value: string }
@@ -10,6 +11,7 @@ type Token =
 
 const OPERATORS = new Set(["+", "-", "*", "/", "%", "^"]);
 
+/** 把表达式字符串拆成 token，并拒绝非法字符。 */
 function tokenize(expression: string): Token[] {
   const tokens: Token[] = [];
   let index = 0;
@@ -73,11 +75,14 @@ function tokenize(expression: string): Token[] {
   return tokens;
 }
 
+/** 递归下降解析器，负责运算优先级、括号和指数结合顺序。 */
 class Parser {
   private position = 0;
 
+  /** 创建并初始化当前对象。 */
   constructor(private readonly tokens: Token[]) {}
 
+  /** 解析整个表达式并计算结果。 */
   parse(): number {
     if (this.tokens.length === 0) {
       throw new Error("Calculator received an empty expression.");
@@ -92,10 +97,12 @@ class Parser {
     return value;
   }
 
+  /** 查看当前 token，但不移动位置。 */
   private peek(): Token | undefined {
     return this.tokens[this.position];
   }
 
+  /** 如果当前是指定期望运算符则消费它，否则报错。 */
   private consumeOperator(value: string): boolean {
     const token = this.peek();
     if (token?.type === "operator" && token.value === value) {
@@ -105,6 +112,7 @@ class Parser {
     return false;
   }
 
+  /** 解析加减层。 */
   private parseExpression(): number {
     let left = this.parseTerm();
 
@@ -121,6 +129,7 @@ class Parser {
     return left;
   }
 
+  /** 解析乘除和取模层。 */
   private parseTerm(): number {
     let left = this.parseFactor();
 
@@ -139,6 +148,7 @@ class Parser {
     return left;
   }
 
+  /** 解析一元正负号。 */
   private parseFactor(): number {
     if (this.consumeOperator("-")) {
       return -this.parseFactor();
@@ -149,6 +159,7 @@ class Parser {
     return this.parsePower();
   }
 
+  /** 解析指数运算，并处理右结合。 */
   private parsePower(): number {
     const base = this.parsePrimary();
 
@@ -161,6 +172,7 @@ class Parser {
     return base;
   }
 
+  /** 解析数字和括号里的基础表达式。 */
   private parsePrimary(): number {
     const token = this.peek();
 
@@ -191,6 +203,7 @@ class Parser {
     );
   }
 
+  /** 对两个数字执行指定二元运算。 */
   private apply(left: number, right: number, operator: string): number {
     let result: number;
 
@@ -232,6 +245,7 @@ export function formatNumber(value: number): string {
   return String(Number(value.toPrecision(12)));
 }
 
+/** 计算器工具入口：不使用 eval，安全计算数学表达式。 */
 export function calculateExpression(expression: string): string {
   const tokens = tokenize(expression);
   const result = new Parser(tokens).parse();
@@ -245,6 +259,7 @@ export const calculatorTool = tool({
   input: z.object({
     expression: z.string().trim().min(1, "expression is required"),
   }),
+  /** 执行这个工具。 */
   async run({ expression }) {
     return calculateExpression(expression);
   },

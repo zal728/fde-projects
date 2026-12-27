@@ -27,6 +27,7 @@ export {
   searchWeb,
 } from "./tools/web";
 
+/** 转换成模型可接受的 JSON Schema 结构。 */
 export interface ToolJsonSchema {
   type?: string;
   properties?: Record<string, unknown>;
@@ -48,22 +49,27 @@ export function toolInputSchema(tool: AnyTool): ToolJsonSchema {
   return schema;
 }
 
+/** 工具注册表：负责注册、查找、生成说明和安全执行工具。 */
 export class ToolRegistry {
   private readonly tools = new Map<string, AnyTool>();
 
+  /** 注册一个工具；重名时直接报错，避免静默覆盖。 */
   register(tool: AnyTool): this {
     this.tools.set(tool.name, tool);
     return this;
   }
 
+  /** 按名称取出工具。 */
   get(name: string): AnyTool | undefined {
     return this.tools.get(name);
   }
 
+  /** 返回全部已注册工具。 */
   getAll(): AnyTool[] {
     return [...this.tools.values()];
   }
 
+  /** 返回全部工具名。 */
   names(): string[] {
     return this.getAll().map((tool) => tool.name);
   }
@@ -107,6 +113,7 @@ export class ToolRegistry {
   }
 }
 
+/** 创建默认工具注册表时的依赖和搜索配置。 */
 export interface CreateToolRegistryOptions {
   braveApiKey?: string;
   serpApiKey?: string;
